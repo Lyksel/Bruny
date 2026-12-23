@@ -177,7 +177,8 @@ test('History preserves closed and pinned chats while startup restores only open
     await service.close();
     reopened = await createService({ repo, uiDir: path.join(repo, 'ui'), restoreSessions: true });
     await until(() => reopened.sessions.get(active.id).status === 'running');
-    assert.equal(reopened.sessions.get(ended.id).open, false); assert.equal(reopened.sessions.get(ended.id).process, null);
+    // Tabs are restored one after the other.
+    await until(() => !reopened.sessions.get(ended.id).open); assert.equal(reopened.sessions.get(ended.id).process, null);
     assert.equal(reopened.sessions.get(archived.id).process, null);
     assert.equal(reopened.sessions.get(archived.id).pinned, true);
     assert.equal(reopened.sessions.get(imported.id).name, 'System Setup');
