@@ -31,9 +31,22 @@ const send = (ws, value) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON
 // The answers a phone may give to a question before a chat starts.
 const answers = ({ allowParallel, commit, alwaysCommit, combine, stale, setup, location }) => Object.fromEntries(Object.entries({ location: location === 'local' ? location : undefined, allowParallel, commit, alwaysCommit, combine, stale, setup: setup && { exclude: Array.isArray(setup.exclude) ? setup.exclude.filter(item => typeof item === 'string') : [] } }).filter(([, value]) => value !== undefined));
 
+// What a key of the phone's terminal types: a named key, alone or with Ctrl or Shift, or
+// Ctrl and one letter. Ctrl+Z would only put the CLI to sleep with no way back from a phone.
+const NAMED = { enter: '\r', escape: '\x1b', tab: '\t', backspace: '\x7f', space: ' ', interrupt: '\x03' };
+const MOVES = { up: 'A', down: 'B', right: 'C', left: 'D', end: 'F', home: 'H' };
+export function terminalKey(value) {
+  const [, modifier = '', key] = /^(?:(ctrl|shift)\+)?([a-z]+)$/.exec(typeof value === 'string' ? value : '') || [];
+  if (!key) return null;
+  if (Object.hasOwn(MOVES, key)) return modifier ? `\x1b[1;${modifier === 'ctrl' ? 5 : 2}${MOVES[key]}` : `\x1b[${MOVES[key]}`;
+  if (modifier === 'shift') return { tab: '\x1b[Z', enter: '\x1b\r' }[key] || (key.length === 1 ? key.toUpperCase() : null);
+  if (modifier === 'ctrl') return key.length === 1 && key !== 'z' ? String.fromCharCode(key.charCodeAt(0) - 96) : null;
+  return Object.hasOwn(NAMED, key) ? NAMED[key] : null;
+}
+
 export class MobileGateway {
-  constructor({ repo, uiDir, stateDir, sessions, attachments, settings, changed, closeChat, startChat = options => sessions.create(options), combineWork = async () => fail('Combine this on your computer.'), computersFor = async () => ({ computers: [], defaultPlace: 'local' }), accounts, resumeChat = id => sessions.resume(id), attachmentPaths = async (session, paths) => paths, transport = new TailscaleTransport(), dictation = new MobileDictation(repo), chooseDictation, readAloud = new LocalReadAloud(repo), transcripts = new ConversationTranscripts(), sendPush }) {
-    Object.assign(this, { repo, uiDir, sessions, attachments, settings, changed, closeChat, startChat, computersFor, accounts, combineWork, resumeChat, attachmentPaths, transport });
+  constructor({ repo, uiDir, stateDir, sessions, attachments, settings, changed, closeChat, startChat = options => sessions.create(options), combineWork = async () => fail('Combine this on your computer.'), computersFor = async () => ({ computers: [], defaultPlace: 'local' }), accounts, projectList, here, agentList = async () => inventory(), resumeChat = id => sessions.resume(id), attachmentPaths = async (session, paths) => paths, transport = new TailscaleTransport(), dictation = new MobileDictation(repo), chooseDictation, readAloud = new LocalReadAloud(repo), transcripts = new ConversationTranscripts(), sendPush }) {
+    Object.assign(this, { repo, uiDir, sessions, attachments, settings, changed, closeChat, startChat, computersFor, accounts, projectList, here, agentList, combineWork, resumeChat, attachmentPaths, transport });
     this.file = path.join(stateDir, 'mobile-access.json');
     this.saves = Promise.resolve(); this.pending = new Map(); this.clients = new Set(); this.inflight = new Map(); this.uploads = new Map(); this.queues = new Map();
     this.transcripts = transcripts; this.conversationMedia = new ConversationMedia(); this.active = false; this.error = ''; this.origin = ''; this.rates = new Map();
@@ -74,7 +87,9 @@ export class MobileGateway {
         else { ws.alive = false; ws.ping(); }
       }
     }, 30000); this.timer.unref();
-    if (this.state.enabled) await this.enable().catch(error => { this.error = publicError(error); });
+    // After a restart of the computer Tailscale can need longer than Bruny.
+    const again = () => this.enable().then(() => { this.error = ''; this.notify(); }, error => { this.error = publicError(error); this.retry = setTimeout(() => { if (this.state.enabled && !this.active) void again(); }, 30_000); this.retry.unref(); });
+    if (this.state.enabled) await again();
     return this;
   }
   save() {
@@ -200,7 +215,7 @@ export class MobileGateway {
     return session;
   }
   list() { return this.sessions.list().filter(item => item.agent !== 'shell'); }
-  projects() { return recentProjects({ repo: this.repo, sessions: this.sessions.list(), pinned: this.settings().pinnedProjects || [] }); }
+  projects() { return this.projectList ? this.projectList() : recentProjects({ repo: this.repo, sessions: this.sessions.list(), pinned: this.settings().pinnedProjects || [] }); }
   broadcast(event) { for (const ws of this.clients) send(ws, event); }
   // A paired phone shows this chat on its screen now. The phone closes its socket
   // when it is hidden and reports the chat it shows while visible.
@@ -319,7 +334,7 @@ export class MobileGateway {
         const cover = /^\/mobile\/api\/reports\/([^/]+)\/cover$/.exec(route);
         if (cover && ['GET', 'HEAD'].includes(method)) return await this.reports.serveCover(request, response, cover[1]);
         if (method === 'POST' && route === '/mobile/api/reports/open') return json(response, 200, await this.reports.open(device, data));
-        if (method === 'GET' && route === '/mobile/api/bootstrap') return json(response, 200, { sessions: this.list(), agents: inventory().filter(item => item.id !== 'shell'), device: { id: device.id, name: device.name }, defaultAgent: this.settings().defaultAgent, defaultBypass: this.settings().defaultBypass, dictation: await this.dictation.status(), mutedChats: this.push.muted(), accounts: this.accounts?.list() || [], computers: (this.settings().computers || []).map(({ id, name, host, user }) => ({ id, name, host, user })), projectColors: this.settings().groupColors || {} });
+        if (method === 'GET' && route === '/mobile/api/bootstrap') return json(response, 200, { sessions: this.list(), agents: (await this.agentList()).filter(item => item.id !== 'shell'), here: this.here || null, alwaysOn: this.settings().alwaysOn?.origin ? { name: this.settings().alwaysOn.name, origin: this.settings().alwaysOn.origin } : null, device: { id: device.id, name: device.name }, defaultAgent: this.settings().defaultAgent, defaultBypass: this.settings().defaultBypass, dictation: await this.dictation.status(), mutedChats: this.push.muted(), accounts: this.accounts?.list() || [], computers: (this.settings().computers || []).map(({ id, name, host, user }) => ({ id, name, host, user })), projectColors: this.settings().groupColors || {} });
         if (method === 'POST' && route === '/mobile/api/disconnect') { await this.revoke(device.id); response.setHeader('Set-Cookie', this.cookie('', true)); return json(response, 200, { disconnected: true }); }
         if (method === 'POST' && route === '/mobile/api/images') {
           if (this.uploads.size >= 150) fail('Too many pending images. Try again later.', 429);
@@ -349,7 +364,7 @@ export class MobileGateway {
         }
         if (method === 'POST' && route === '/mobile/api/sessions') {
           // Which agents another computer has is checked there.
-          if (!inventory().some(item => item.id !== 'shell' && item.id === data.agent && (item.available || data.location && data.location !== 'local'))) fail('Choose an installed agent.');
+          if (!(await this.agentList()).some(item => item.id !== 'shell' && item.id === data.agent && (item.available || data.location && data.location !== 'local'))) fail('Choose an installed agent.');
           // A phone can only choose a folder already used on this computer, never type a path.
           const project = data.cwd === undefined ? null : (await this.projects()).find(item => typeof data.cwd === 'string' && projectKey(item.path) === projectKey(data.cwd));
           if (data.cwd !== undefined && !project) fail('Choose a project from the list.');
@@ -376,9 +391,9 @@ export class MobileGateway {
           if (method === 'POST' && match[2] === 'resume') return json(response, 200, session.process ? this.list().find(item => item.id === session.id) : await this.resumeChat(session.id, answers(data)));
           if (method === 'POST' && match[2] === 'close') return json(response, 200, await this.closeChat(session.id));
           if (method === 'POST' && match[2] === 'key') {
-            const keys = { enter: '\r', escape: '\x1b', up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C', tab: '\t', interrupt: '\x03' };
-            if (!Object.hasOwn(keys, data.key)) fail('Unknown terminal key.');
-            this.sessions.input(session.id, keys[data.key]); return json(response, 200, { delivered: true });
+            const keys = terminalKey(data.key);
+            if (!keys) fail('Unknown terminal key.');
+            this.sessions.input(session.id, keys); return json(response, 200, { delivered: true });
           }
         }
         fail('Mobile action not found', 404);
@@ -386,7 +401,7 @@ export class MobileGateway {
       if (!['GET', 'HEAD'].includes(method)) fail('Not allowed', 405);
       if (route === '/mobile/manifest.webmanifest') {
         response.writeHead(200, { 'Content-Type': 'application/manifest+json' });
-        response.end(JSON.stringify({ id: '/mobile/', name: 'Bruny Mobile', short_name: 'Bruny', start_url: '/mobile/', scope: '/mobile/', display: 'standalone', background_color: '#0d0e12', theme_color: '#0d0e12', icons: [{ src: '/assets/bruny-mobile-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: '/assets/bruny-mobile-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }] })); return;
+        response.end(JSON.stringify({ id: '/mobile/', name: this.here ? `Bruny on ${this.here}` : 'Bruny Mobile', short_name: this.here ? `Bruny ${this.here}`.slice(0, 24) : 'Bruny', start_url: '/mobile/', scope: '/mobile/', display: 'standalone', background_color: '#0e0b17', theme_color: '#0e0b17', icons: [{ src: '/assets/bruny-mobile-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: '/assets/bruny-mobile-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }, { src: '/assets/bruny-mobile-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }], shortcuts: [{ name: 'New chat', url: '/mobile/#new' }, { name: 'Workspace', url: '/mobile/#workspace' }] })); return;
       }
       if (route === '/mobile/sw.js') {
         response.writeHead(200, { 'Content-Type': 'text/javascript', 'Service-Worker-Allowed': '/mobile/' });
@@ -405,7 +420,7 @@ export class MobileGateway {
   async close() {
     if (this.closed) return; this.closed = true;
     this.readAloud.close(); this.dictation.close();
-    this.active = false; clearInterval(this.timer);
+    this.active = false; clearInterval(this.timer); clearTimeout(this.retry);
     for (const [event, handler] of Object.entries(this.handlers)) this.sessions.off(event, handler);
     for (const ws of this.clients) ws.terminate(); this.wss.close();
     await Promise.allSettled([...this.inflight.values()]); await this.saves.catch(() => {});

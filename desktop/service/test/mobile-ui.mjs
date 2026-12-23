@@ -194,7 +194,7 @@ try {
   await desktop.getByRole('button', { name: 'Connect phone', exact: true }).click();
   await phone.getByRole('heading', { name: 'Chats', exact: true }).waitFor();
   await desktop.getByText('Connected now', { exact: true }).waitFor();
-  assert.deepEqual(await phone.locator('.mobile-header button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['Reconnect', 'New chat', 'History', 'Chats', 'Results', 'Phone settings']);
+  assert.deepEqual(await phone.locator('.mobile-header button, .mobile-main-nav button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['Reconnect', 'Chats', 'History', 'New chat', 'Results', 'Phone settings']);
   await phone.getByRole('button', { name: 'History', exact: true }).click();
   await phone.getByRole('heading', { name: 'History', exact: true }).waitFor();
   assert.deepEqual(await phone.locator('.mobile-main-nav button.active').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['History']);
@@ -680,6 +680,13 @@ try {
     assert.deepEqual(await response.json(), { delivered: true });
     assert.deepEqual(writes.slice(beforeKeys), arrowKeys.slice(0, index + 1).map(([, data]) => ({ id: ids[1], data })), `${name} is delivered once, in order`);
   }
+  // Ctrl and Shift are held for one key; the common combinations need one tap.
+  const combos = [['Hold Ctrl', null], ['Ctrl S', '\x13'], ['Hold Shift', null], ['Shift S', 'S'], ['Shift Tab · switch mode', '\x1b[Z'], ['Ctrl O · details', '\x0f'], ['Hold Ctrl', null], ['Arrow left', '\x1b[1;5D'], ['Arrow left', '\x1b[D']], sent = [];
+  for (const [name, data] of combos) {
+    const reply = data && phone.waitForResponse(response => response.url().endsWith('/key')); await phone.getByRole('button', { name, exact: true }).tap();
+    if (data) { assert.equal((await reply).status(), 200, name); sent.push(data); }
+  }
+  assert.deepEqual(writes.slice(beforeKeys + arrowKeys.length).map(item => item.data), sent);
   for (const width of [320, 390]) {
     await phone.setViewportSize({ width, height: 844 });
     await expect.poll(() => phone.locator('.mobile-terminal-reader').evaluate(node => node.scrollWidth - node.clientWidth), { message: `Wrapped terminal needs no horizontal scrolling at ${width}px` }).toBeLessThanOrEqual(1);
@@ -924,7 +931,6 @@ try {
   await phone.getByRole('heading', { name: 'Research ideas', exact: true }).waitFor();
   // Close the selected desktop chat from the phone, then resume it from History.
   // Only the launch is stubbed; closing/persistence/selection use the real service.
-  await phone.getByRole('button', { name: 'Chats', exact: true }).click();
   await phone.getByRole('button', { name: 'Back to chats', exact: true }).click();
   await phone.getByRole('button', { name: /Game animations/ }).click();
   await desktop.getByRole('button', { name: 'Close settings', exact: true }).click();

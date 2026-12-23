@@ -22,3 +22,9 @@
 .mobile-setup { margin-top: 22px; font-size: 12px; line-height: 1.65; color: var(--text-dim); }.mobile-setup summary { color: var(--text-bright); cursor: pointer; }.mobile-setup ol { padding-left: 20px; }.mobile-setup li { padding: 4px 0; }.mobile-setup a { color: var(--pink); text-decoration: underline; }
 .mobile-access-footer { border-top: 1px solid color-mix(in srgb,var(--text) 24%,transparent); margin-top: 20px; padding-top: 14px; font-size: 11px; color: var(--text-dim); line-height: 1.6; display: grid; gap: 12px; }
 .mobile-access-dialog .desk-error-inline { display: flex; gap: 8px; align-items: start; }.mobile-access-dialog .desk-error-inline button { flex-shrink: 0; background: none; border: 0; color: inherit; cursor: pointer; }
+
+/* Bruny on a computer that stays on. */
+.always-on { margin-top: 26px; padding-top: 20px; border-top: 1px solid color-mix(in srgb,var(--text) 24%,transparent); display: grid; gap: 14px; justify-items: start; }.always-on > .mobile-access { width: 100%; }
+.always-on h4 { margin: 0; font-size: 14px; color: var(--text-bright); }.always-on > p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-dim); }.always-on > .desk-error-inline { color: inherit; user-select: text; }
+.always-on-step { display: flex; align-items: center; gap: 10px; }.always-on-spinner { width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: always-on-turn .8s linear infinite; } @keyframes always-on-turn { to { transform: rotate(1turn); } }
+.always-on .mobile-access > .mobile-setup { margin: 0 0 16px; font-size: 13px; }

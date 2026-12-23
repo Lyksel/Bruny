@@ -1,4 +1,4 @@
-.mobile-app { --m-bg: #0d0e12; --m-panel: #15161c; --m-line: #292931; --m-text: #e8e4ed; --m-muted: #9c97a7; --m-accent: #e4b6cd; height: var(--mobile-height, 100dvh); min-height: 0; width: 100%; overflow: hidden; display: flex; flex-direction: column; background: var(--m-bg); color: var(--m-text); font: 14px/1.55 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color-scheme: dark; }
+.mobile-app { --m-bg: #0e0b17; --m-panel: #191426; --m-line: #2b243b; --m-text: #f0ebf7; --m-muted: #a79fb8; --m-accent: #f0a6d2; --m-violet: #a98bff; --m-brand: linear-gradient(120deg, #a98bff, #ff80b8); height: var(--mobile-height, 100dvh); min-height: 0; width: 100%; overflow: hidden; display: flex; flex-direction: column; background: radial-gradient(120% 46% at 50% -12%, #35225a 0%, transparent 70%), var(--m-bg); color: var(--m-text); font: 14px/1.55 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color-scheme: dark; }
 .mobile-app *, .mobile-app *::before, .mobile-app *::after { box-sizing: border-box; }
 .mobile-app button, .mobile-app input, .mobile-app textarea, .mobile-app select { font: inherit; color: inherit; }
 .mobile-app button { cursor: pointer; touch-action: manipulation; }.mobile-app button:disabled { opacity: .45; cursor: default; }
@@ -161,3 +161,61 @@
 .mobile-modal .open-question .desk-primary { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; padding: 0 17px; border: 0; border-radius: 12px; background: linear-gradient(100deg, #b18cff, #ff8dbd); color: #1c1024; font-size: 15px; font-weight: 700; }.mobile-modal .open-question-actions { display: grid; gap: 9px; margin-top: 10px; }.mobile-modal .open-question-actions button { min-height: 46px; border: 1px solid #453b52; border-radius: 12px; background: none; color: #ece5f3; font-size: 14px; }.mobile-modal .open-question button:disabled { opacity: .55; }
 .mobile-modal .desk-check { display: flex; flex-direction: row; align-items: flex-start; gap: 11px; margin: 0 0 15px; font-size: 14px; }.mobile-modal .desk-check input { width: 20px; height: 20px; flex-shrink: 0; margin: 0; }.mobile-modal .desk-check small { display: block; margin-top: 2px; font-size: 12px; color: #b3a8bd; }.mobile-modal .setup-heavy { max-height: 26vh; overflow: auto; margin: 0 0 13px; padding: 0; border: 0; font-size: 13px; }.mobile-modal .setup-heavy .desk-check { margin: 9px 0; }.mobile-modal .open-question-held { color: #ffc857 !important; }
 .mobile-modal .place-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; margin: 0 0 13px; }.mobile-modal .place-choice button { display: flex; flex-direction: column; gap: 3px; min-height: 58px; padding: 10px 13px; border: 1px solid #453b52; border-radius: 12px; background: #211c2b; color: #f3edf7; text-align: left; }.mobile-modal .place-choice strong { font-size: 15px; }.mobile-modal .place-choice small { font-size: 12px; line-height: 1.4; color: #b5a9c0; }.mobile-modal .place-choice button[aria-checked=true] { border-color: #ff9fce; background: #3a2740; }.mobile-modal .place-choice button:disabled { opacity: .55; }
+
+/* ---- Look of the phone app: the logo's violet and pink on a deep night colour ---- */
+.mobile-header { border-bottom-color: transparent; }
+.mobile-header-title h1 { font-size: 19px; letter-spacing: -.02em; }.mobile-header-chat .mobile-header-title h1 { font-size: 16px; }
+
+/* Sections within thumb reach. A chat uses the whole height instead. */
+.mobile-app .mobile-main-nav { position: relative; z-index: 6; display: grid; grid-template-columns: 1fr 1fr 62px 1fr 1fr; align-items: center; gap: 2px; flex-shrink: 0; padding: 6px 8px max(6px, env(safe-area-inset-bottom)); background: #15101fee; border-top: 1px solid var(--m-line); }
+.mobile-app .mobile-main-nav button { display: grid; justify-items: center; gap: 3px; min-width: 0; min-height: 50px; padding: 6px 0 4px; border: 0; border-radius: 14px; background: transparent; color: var(--m-muted); font-size: 11px; font-weight: 600; transition: color .15s, transform .15s; -webkit-tap-highlight-color: transparent; }
+.mobile-app .mobile-main-nav button.active { background: transparent; color: #fff; }.mobile-app .mobile-main-nav button.active svg { color: var(--m-accent); filter: drop-shadow(0 0 8px #ff80b877); }
+.mobile-app .mobile-main-nav button:active:not(:disabled) { transform: scale(.94); }
+.mobile-app .mobile-main-nav .mobile-nav-new { place-self: center; place-items: center; width: 54px; height: 54px; min-height: 0; margin-top: -20px; padding: 0; border-radius: 19px; background: var(--m-brand); color: #1d1030; box-shadow: 0 8px 22px #a98bff55, 0 0 0 5px #15101f; }
+
+.mobile-chat-list { padding-top: 8px; }
+.mobile-search { background: #1b1529; border-radius: 14px; }.mobile-search:focus-within { border-color: var(--m-violet); }
+.mobile-chat-cards { gap: 10px; }
+.mobile-app .mobile-chat-card { gap: 12px; padding: 13px 12px; background: linear-gradient(140deg, #201a30, #191426); border-color: #2e2742; border-radius: 17px; transition: transform .12s, border-color .15s; -webkit-tap-highlight-color: transparent; }
+.mobile-app .mobile-chat-card:active { transform: scale(.985); border-color: #4b3f6b; }
+.mobile-app .mobile-chat-card.working { border-color: color-mix(in srgb, #7fe0b9 34%, #2e2742); }
+.mobile-chat-card .mobile-agent-icon { width: 42px; height: 42px; border-radius: 13px; background: color-mix(in srgb, var(--chat-color) 16%, transparent); }
+.mobile-chat-card .mobile-agent-icon > i { width: 10px; height: 10px; right: -2px; top: -2px; background: #ff80b8; box-shadow: 0 0 0 3px #1d172b; }
+.mobile-card-copy strong { font-size: 15px; letter-spacing: -.01em; }
+.mobile-chat-card .mobile-card-copy small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin-top: 3px; font-size: 12px; color: var(--m-muted); }
+.mobile-chat-card .mobile-card-copy p { font-size: 12.5px; color: #b8b0c8; }
+.mobile-state { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 99px; background: #ffffff0f; color: #cfc7de; font-size: 11px; font-weight: 600; }
+.mobile-state.working { background: #7fe0b920; color: #97e8c7; }.mobile-state.working::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: mobile-glow 1.6s infinite; }
+.mobile-state.waiting { background: #ffc85722; color: #ffd68a; }.mobile-state.ended { background: transparent; padding-left: 0; color: var(--m-muted); }
+.mobile-project { gap: 8px; padding: 6px 8px 9px; border-radius: 21px; }.mobile-project > header strong { font-size: 15px; }
+.mobile-list-empty, .mobile-list-foot { color: var(--m-muted); }
+
+.mobile-chat-tools { padding: 0 12px; border-bottom-color: var(--m-line); }
+.mobile-segment { background: #1b1529; border-color: var(--m-line); border-radius: 12px; }
+.mobile-chat-tools .mobile-segment { border-radius: 10px; }.mobile-chat-tools .mobile-segment button { font-size: 13px; font-weight: 600; border-radius: 9px; }
+.mobile-segment button.active { background: #3a2f57; color: #fff; }
+.mobile-message { font-size: 15px; }.mobile-message header { font-size: 12px; }.mobile-message time { font-size: 11px; }.mobile-history-note { font-size: 11px; }
+.mobile-message.user { margin-left: 26px; background: linear-gradient(135deg, #3a2a63, #4a2a57); border-color: #5b4185; border-radius: 19px 19px 5px 19px; }.mobile-message.user header { color: #dccff5; }
+.mobile-agent-working { font-size: 13px; }
+
+.mobile-app .mobile-composer { border-radius: 22px; background: #1b1529; }.mobile-app .mobile-composer:focus-within { border-color: var(--m-violet); box-shadow: 0 0 0 3px #a98bff22; }
+.mobile-app .mobile-compose-actions .mobile-icon { border-color: transparent; background: #2a2239; color: #d9cfeb; }
+.mobile-app .mobile-compose-actions .mobile-send { background: var(--m-brand); color: #1d1030; }.mobile-compose-actions > span { font-size: 11px; }
+
+.mobile-app .mobile-primary, .mobile-app .mobile-install > button:not(.mobile-icon) { background: var(--m-brand); border: 0; color: #1d1030; font-weight: 700; border-radius: 14px; }
+.mobile-modal { background: #1b1529; border-color: #40345c; border-radius: 26px 26px 20px 20px; animation: mobile-rise .2s ease-out; }
+@keyframes mobile-rise { from { transform: translateY(28px); opacity: 0; } }
+.mobile-connect-card { background: linear-gradient(140deg, #2a2042, #191426); border-color: #40345c; border-radius: 22px; }
+.mobile-connect h1 span { background: var(--m-brand); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+.mobile-offline { display: flex; align-items: center; gap: 10px; }.mobile-offline > span { flex: 1; min-width: 0; }
+.mobile-app .mobile-offline a { flex-shrink: 0; padding: 9px 13px; border-radius: 12px; background: #ffd68a; color: #2b1d05; font-weight: 700; text-decoration: none; }
+
+/* Keys: a row that scrolls sideways, above the arrows. */
+.mobile-terminal { background: transparent; }.mobile-terminal-viewport, .mobile-terminal-reader { background: #101116; }.mobile-terminal-hint { font-size: 11px; }
+.mobile-terminal-combos { display: flex; flex-shrink: 0; gap: 6px; padding: 8px 8px 0; border-top: 1px solid var(--m-line); }.mobile-terminal-combos > div { display: flex; flex: 1; min-width: 0; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }.mobile-terminal-combos > div::-webkit-scrollbar { display: none; }
+.mobile-app .mobile-terminal-combos button { flex-shrink: 0; min-width: 46px; min-height: 44px; padding: 0 11px; border-radius: 12px; background: #221b32; border-color: #3a3052; font-size: 13px; font-weight: 600; -webkit-tap-highlight-color: transparent; }
+.mobile-app .mobile-terminal-combos button:active:not(:disabled), .mobile-app .mobile-terminal-keys button:active:not(:disabled) { background: #3a2f57; }
+.mobile-app .mobile-terminal-combos .held-key { color: var(--m-accent); }.mobile-app .mobile-terminal-combos .held-key[aria-pressed=true] { background: var(--m-brand); border-color: transparent; color: #1d1030; }
+.mobile-terminal-keys { border-top: 0; padding-bottom: 6px; }.mobile-app .mobile-terminal-keys button { border-radius: 12px; background: #221b32; border-color: #3a3052; }
+@media (prefers-reduced-motion: reduce) { .mobile-modal { animation: none; }.mobile-app .mobile-chat-card, .mobile-app .mobile-main-nav button { transition: none; } }

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { access } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -45,7 +46,8 @@ export class TailscaleTransport {
     if (!port) throw new Error('Tailscale HTTPS ports 8443–8446 are already in use. Free one of these ports and try again.');
     if (config.AllowFunnel?.[`${status.hostname}:${port}`]) throw new Error('This Tailscale port is publicly shared. Turn off Funnel for this port before connecting Bruny.');
     try { await this.command(['serve', '--bg', '--yes', `--https=${port}`, target]); }
-    catch {
+    catch (error) {
+      if (process.platform === 'linux' && /access denied|operator/i.test(`${error.stderr || ''}${error.message}`)) throw new Error(`Tailscale lets only the administrator open the address on ${os.hostname()}. Run this there once, then try again: sudo tailscale set --operator=${os.userInfo().username}`);
       const hint = process.platform === 'win32' ? ' Windows may require an administrator terminal for the initial Serve setup.' : process.platform === 'darwin' ? ' Make sure the Tailscale app is running and signed in.' : '';
       throw new Error(`Tailscale Serve could not start. Enable HTTPS for this device in Tailscale and check its Serve permissions.${hint} See the setup instructions below.`);
     }

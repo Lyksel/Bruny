@@ -30,6 +30,38 @@ The optional microphone button uses a separately billed transcription API.
 Bruny configures a private Tailscale Serve route on an available HTTPS port
 between 8443 and 8446. It preserves existing routes and never enables Funnel.
 
+## While your computer is off
+
+A phone normally talks to Bruny on your PC, so it stops when the PC is off. If one of
+your [other computers](remote-computer.md) stays on, such as a small Linux server, Bruny
+can run there too, and the phone reaches it directly.
+
+1. Add that computer under **Settings > Computers**. It needs Linux with systemd, tmux,
+   Node.js 22.6 or newer with npm, and Tailscale signed in to the account of your phone.
+2. Open **Settings > Phone** and choose **Set up on** that computer. Bruny copies itself
+   there, installs its packages and starts as a service of your user.
+3. If Tailscale only lets the administrator open an address, Bruny shows the one command
+   to run there: `sudo tailscale set --operator=YOUR_USER`. Then press the button again.
+4. Scan the QR code of that computer with the phone and confirm the code on your PC.
+   Every address has its own pairing, so this is needed once even for a connected phone.
+   Add the page to your Home Screen.
+
+That app shows every chat that runs on the server, whether the PC, the phone or another
+computer started it, and starts new ones in the projects that are already there. Chats that
+run on the PC itself still need the PC. When the PC does not answer, the phone app of the
+PC offers a link to the other address. A phone with notifications on in both apps gets
+both.
+
+What changes on the server: the folder `~/mrmak/.bruny` (program, settings, paired
+phones), the user service `bruny.service`, `loginctl enable-linger` for your user so that
+it also runs while nobody is signed in, and one private Tailscale Serve route. The service
+listens only on that computer; its access key stays in a file only your user can read.
+**Update Bruny on** the server appears after this computer got a newer version; running
+chats continue during an update. **Remove Bruny from** the server takes away the program,
+the service, the route and the pairings, and leaves projects and running chats. Linger
+stays on, because chats in tmux benefit from it as well; `loginctl disable-linger` turns
+it off.
+
 ## Using the phone
 
 - **Projects:** open chats sit under their project. Its **plus** starts a chat there at
@@ -43,7 +75,9 @@ between 8443 and 8446. It preserves existing routes and never enables Funnel.
   local history. Tool output stays in the terminal. The view is bounded to the
   recent transcript; native CLI history remains on the computer.
 - **Terminal:** the real CLI screen for any supported agent, with scrolling,
-  copy and buttons for Enter, Escape, all four arrows, Tab and Stop. Use left
+  copy and buttons for Enter, Escape, all four arrows, Tab and Stop. The row above has
+  common combinations such as `^S`, `^O`, `^R` and `⇧Tab`. For any other one tap **Ctrl** or
+  **⇧ Shift**, then a letter or an arrow. Ctrl Z is left out: it would put the CLI to sleep. Use left
   and right to change choices in CLI menus, including reasoning effort. Wide lines scroll
   sideways so opening a phone does not resize the desktop terminal.
 - **Close chat:** use the cross in the chat header and confirm. This also

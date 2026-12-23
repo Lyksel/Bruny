@@ -169,14 +169,21 @@ done ) >/dev/null 2>&1 & fi
 
 // Starts a chat, or joins it when it is still running (-u: an SSH shell may lack a UTF-8 locale). With tmux the agent belongs to the
 // other computer and keeps working when the connection ends; without it, it ends too.
-export const startScript = ({ id, agent, command, label, nativeId, host, dir, prefix, message, cols, rows, known, args }) => `${FIND}find_cli ${command}
+// `info` tells the owner's other devices what this chat is. With `rejoin` nobody asked for
+// the chat just now: one that was closed on another device stays closed (exit CLOSED).
+export const CLOSED = 75;
+export const startScript = ({ id, agent, command, label, nativeId, host, dir, prefix, message, cols, rows, known, args, info = {}, rejoin, quiet }) => `${rejoin ? `[ ! -e "$HOME/mrmak/.run/${id}.closed" ] || exit ${CLOSED}
+` : ''}${FIND}find_cli ${command}
 if [ -z "$cli" ]; then echo ${posix(`${label} is not installed on ${host}.`)}; exit 127; fi
 mkdir -p "$HOME/mrmak/.run"; chmod 700 "$HOME/mrmak/.run"
 ${FUNCTIONS}
 ${write('helper.sh', HELPER)}${write('tmux.conf', TMUX)}printf '%s' ${posix(dir)} > "$run/${id}.dir"; printf '%s' ${posix(message)} > "$run/${id}.title"
 [ -e "$run/${id}.born" ] || : > "$run/${id}.born"
+${write(`${id}.json`, JSON.stringify({ id, agent, nativeId, dir, prefix, ...info }))}rm -f "$run/${id}.closed"
 join() {
-  tmux -u -S "$sock" attach-session -t "=mrmak-${id}"
+${quiet ? `  # Reads along: the size of the terminal belongs to the devices someone sits at.
+  case "$(tmux -V)" in *' '[12].*|*' '3.[01]*) flags=;; *) flags='-f ignore-size';; esac
+` : ''}  tmux -u -S "$sock" attach-session ${quiet ? '$flags ' : ''}-t "=mrmak-${id}"
   if [ -e "$run/${id}.exit" ]; then exit "$(cat "$run/${id}.exit")"; fi
   # Still running: only this connection ended, which ssh itself reports as 255.
   ! tmux -S "$sock" has-session -t "=mrmak-${id}" 2>/dev/null; exit $(($? * 255))
@@ -213,8 +220,31 @@ while kill -0 $t 2>/dev/null; do sleep 3; [ "$(${find})" = "$f" ] || exit 0; don
   return `( ${body} ) 2>/dev/null & reader=$!; cat >/dev/null; kill "$reader" 2>/dev/null`;
 };
 
-// Ends a closed chat that kept running, then commits what it left.
+// Every chat that runs there, for tabs on all of the owner's devices. One block is written
+// whenever something changes:
+//   chat ID busy|idle COLSxROWS {what startScript wrote}
+//   closed ID        closed on one of the devices
+//   .                end of the block
+export const LIST_CHATS = `${FUNCTIONS}
+mkdir -p "$run"; find "$run" -maxdepth 1 -name '*.closed' -mtime +30 -exec rm -f {} + 2>/dev/null
+chats() {
+  names=$(tmux -S "$sock" list-sessions -F '#{session_name} #{window_width}x#{window_height}' 2>/dev/null)
+  for f in "$run"/*.json; do
+    [ -e "$f" ] || continue; id=$(basename "$f" .json); case "$id" in *.*) continue;; esac
+    if [ -e "$run/$id.closed" ]; then echo "closed $id"; continue; fi
+    size=$(printf '%s\\n' "$names" | sed -n "s/^mrmak-$id //p"); [ -n "$size" ] || continue
+    if busy "$id"; then state=busy; else state=idle; fi; printf 'chat %s %s %s %s\\n' "$id" "$state" "$size" "$(head -n 1 "$f")"
+  done; echo .
+}`;
+export const watchScript = every => `${LIST_CHATS}
+( last=""; while :; do now=$(chats); [ "$now" = "$last" ] || { last=$now; printf '%s\\n' "$now"; }; sleep ${every}; done ) 2>/dev/null &
+watcher=$!; trap 'kill "$watcher" 2>/dev/null' EXIT; trap 'exit 0' HUP INT TERM; cat >/dev/null`;
+// What a chat that was started elsewhere has said so far: its file's name, then the file.
+export const historyScript = (agent, id, nativeId) => `f=$(${agent === 'codex' ? ROLLOUT(id) : TRANSCRIPT(nativeId)}); [ -n "$f" ] || exit 0; basename "$f"; cat "$f"`;
+
+// Ends a closed chat that kept running, then commits what it left. The mark tells the other devices.
 export const endScript = id => `${FUNCTIONS}
+mkdir -p "$run"; : > "$run/${id}.closed"
 if command -v tmux >/dev/null; then tmux -S "$sock" kill-session -t "=mrmak-${id}" 2>/dev/null; fi
 p=$(cat "$run/${id}.pid" 2>/dev/null || :)
 for step in 1 2 3 4 5 6 7 8 9 10; do [ -n "$p" ] && kill -0 "$p" 2>/dev/null || break; sleep 0.3; done

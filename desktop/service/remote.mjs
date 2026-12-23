@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { AGENTS, agentArguments, claudeArguments } from './agents.mjs';
@@ -10,7 +10,7 @@ import { readCodexMetadata } from './codex-history.mjs';
 import { opencodeStatePath } from './opencode.mjs';
 import { git, inspect, integrate, repositoryRoot } from './project-git.mjs';
 import { parseListing, placeFiles, receiveFiles, storable } from './remote-files.mjs';
-import { ATTACHED, FIND, HOOKS, LIST_FILES, SEND_FILES, TRANSCRIPT, endScript, exchangeScript, followScript, posix, startScript, values } from './remote-scripts.mjs';
+import { ATTACHED, FIND, HOOKS, LIST_FILES, SEND_FILES, TRANSCRIPT, endScript, exchangeScript, followScript, historyScript, posix, startScript, values, watchScript } from './remote-scripts.mjs';
 import { isWindows, resolveCommand } from './platform.mjs';
 import { projectKey } from './recent-projects.mjs';
 import { readJson, saveJson, sleep, within } from './util.mjs';
@@ -88,15 +88,37 @@ export function rolloutCopies(session) {
 }
 export const mirrorFile = (session, nativeId = session.nativeId) => path.join(session.mirrorDir, `${nativeId}.jsonl`);
 
+// Reads one block of LIST_CHATS. What is written there is data of another computer: every
+// value is checked before it becomes a tab or a path.
+const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const plain = (value, length) => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, length) : '';
+export function readChats(block) {
+  const chats = [], closed = [];
+  for (const line of block.split('\n')) {
+    const gone = /^closed (\S+)$/.exec(line.trim()), found = /^chat (\S+) (busy|idle) (\d{1,3})x(\d{1,3}) (\{.*\})$/.exec(line.trim());
+    if (gone && CHAT_ID.test(gone[1])) closed.push(gone[1]);
+    if (!found || !CHAT_ID.test(found[1])) continue;
+    let info; try { info = JSON.parse(found[5]); } catch { continue; }
+    const prefix = String(info.prefix || '');
+    if (!CLIS.some(item => item.id === info.agent) || !/^mrmak\/[A-Za-z0-9][\w.-]{0,120}$/.test(info.dir) || /(^|[\\/])\.\.([\\/]|$)|^[\\/]|[\x00-\x1f:]/.test(prefix)) continue;
+    chats.push({ id: found[1], busy: found[2] === 'busy', cols: Number(found[3]), rows: Number(found[4]), agent: info.agent, dir: info.dir, prefix, name: plain(info.name, 100), project: plain(info.project, 80), group: plain(info.group, 60) || null, bypass: info.bypass === true, nativeId: /^[\w-]{8,100}$/.test(info.nativeId || '') ? info.nativeId : null, effort: plain(info.effort, 20) || undefined, model: /^[\w.:[\]-]{1,80}$/.test(info.model || '') ? info.model : undefined, createdAt: Number.isFinite(Date.parse(info.createdAt)) ? info.createdAt : new Date().toISOString() });
+  }
+  return { chats, closed };
+}
+
 export class RemoteComputer {
-  constructor({ sessions, settings, ssh }) {
-    Object.assign(this, { sessions, settings, ssh: ssh || sshCommand() });
+  // `self` is set where Bruny runs on such a computer itself (always-on.mjs): its projects
+  // are the clones there, and the same scripts run in its own shell instead of over SSH.
+  constructor({ sessions, settings, ssh, self = null, every = 3 }) {
+    Object.assign(this, { sessions, settings, ssh: ssh || sshCommand(), self, every });
+    this.watchers = new Map(); this.seen = new Map(); this.adopting = new Set();
     this.queues = new Map(); this.mirrors = new Map(); this.roots = new Map(); this.children = new Set(); this.copying = new Map();
     this.projects = new Map(); this.changed = () => {}; this.reach = new Map(); this.checks = new Map();
     this.closed = false;
   }
   // The computers the person has set up, in their order.
   places() {
+    if (this.self) return [{ id: 'self', name: this.self.host, host: this.self.host, user: this.self.user, system: 'posix' }];
     return (this.settings().computers || []).flatMap(item => { try { return [{ id: item.id, name: item.name || item.host, ...remoteAddress(item), system: item.system === 'windows' ? 'windows' : 'posix' }]; } catch { return []; } });
   }
   place(id) { return this.places().find(item => item.id === id) || null; }
@@ -118,7 +140,7 @@ export class RemoteComputer {
     const places = this.places(), byKey = new Map(places.map(place => [placeKey(place), place]));
     const projects = [...this.projects.values()].filter(item => byKey.has(placeKey(item)) && existsSync(item.top));
     return {
-      computers: places.map(place => ({ ...place, reachable: this.reach.get(placeKey(place)) ?? null, running: projects.filter(item => placeKey(item) === placeKey(place)).reduce((sum, item) => sum + (item.live?.length || 0), 0) })),
+      computers: places.map(place => ({ ...place, others: this.others(place), reachable: this.reach.get(placeKey(place)) ?? null, running: projects.filter(item => placeKey(item) === placeKey(place)).reduce((sum, item) => sum + (item.live?.length || 0), 0) })),
       projects: projects.map(({ top, state, message, lastAt, live, details, news, ...item }) => ({ path: top, name: path.basename(top), computer: byKey.get(placeKey(item)).id, state: state || null, message: message || null, lastAt: lastAt || null, running: !!live?.length, details: details || null, news: news || null })),
     };
   }
@@ -131,11 +153,13 @@ export class RemoteComputer {
   }
   system(place) { return place.system || this.known(place)?.system || 'posix'; }
   start(place, script, { tty = false, raw = false } = {}) {
-    const child = spawn(this.ssh.file, [...this.ssh.args, ...OPTIONS, ...(tty ? ['-tt'] : ['-T']), `${place.user}@${place.host}`, raw ? script : wrapped(script, this.system(place))], { windowsHide: true });
+    const child = this.self ? spawn('/bin/sh', ['-c', script], { cwd: this.self.home, env: this.selfEnv() }) : spawn(this.ssh.file, [...this.ssh.args, ...OPTIONS, ...(tty ? ['-tt'] : ['-T']), `${place.user}@${place.host}`, raw ? script : wrapped(script, this.system(place))], { windowsHide: true });
     this.children.add(child); child.once('close', () => this.children.delete(child));
     child.stdin.on('error', () => {});
     return child;
   }
+  // The identity of the agent that started this service, if one did, is not passed on.
+  selfEnv() { const env = { ...process.env, HOME: this.self.home }; for (const name of Object.keys(env)) if (/^(TMUX|CLAUDECODE$|CLAUDE_CODE_|NODE_OPTIONS$)/.test(name)) delete env[name]; return env; }
   run(place, script, { input, timeout = 30_000, raw = false } = {}) {
     return new Promise((resolve, reject) => {
       const child = this.start(place, script, { raw }), out = [];
@@ -220,6 +244,7 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
 
   // Where a project lives on the other computer.
   location(place, info) {
+    if (this.self) return { ...place, top: info.top, prefix: info.prefix, dir: path.relative(this.self.home, info.top).split(path.sep).join('/') };
     const name = path.basename(info.top).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'project';
     return { ...place, top: info.top, prefix: info.prefix, dir: `mrmak/${name}-${createHash('sha256').update(projectKey(info.top)).digest('hex').slice(0, 8)}` };
   }
@@ -260,11 +285,12 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
   async exchange(remote, { title = 'chat', agent, opening = false, exceptId, ended = false, collect = false, combine = false } = {}) {
     const { top, dir, host } = remote, url = `${remote.user}@${host}:${dir}`, env = this.gitEnv();
     const info = await inspect(top);
+    if (!info && this.self) return { state: 'missing', message: null };
     if (!info) throw new Error('This folder is no longer a Git project.');
     if (!collect && !info.branch) throw new Error('Check out a branch in this project first.');
-    if (!collect && !info.head) throw new Error('This project has no commit yet. Commit it once first.');
+    if (!collect && !info.head && !this.self) throw new Error('This project has no commit yet. Commit it once first.');
     const [name, email] = await Promise.all(['user.name', 'user.email'].map(key => git(top, ['config', key]).then(result => result.stdout.trim(), () => '')));
-    const there = values(await this.run(remote, exchangeScript({ dir, branch: info.branch || 'main', name, email, message: this.message(host, title, agent), create: !collect, ended: ended ? exceptId : null }), { timeout: 180_000 }));
+    const there = values(await this.run(remote, exchangeScript({ dir, branch: info.branch || 'main', name, email, message: this.message(host, title, agent), create: !collect && !this.self, ended: ended ? exceptId : null }), { timeout: 180_000 }));
     if (there.missing) return { state: 'missing', message: null };
     if (!there.root) throw new Error(`${host} did not prepare the project.`);
     const ids = text => (text || '').split(' ').filter(Boolean), live = ids(there.live);
@@ -273,6 +299,9 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
     const seen = {};
     const result = value => ({ root: there.root, tmux: !!there.tmux, live, busy: ids(there.busy), ...value });
     if (there.unfinished) return result({ state: 'conflict', message: `A merge or rebase is unfinished on ${host}. Ask the agent there to finish it.` });
+
+    // The files there are the files here: saving them was everything.
+    if (this.self) return result({ state: ids(there.busy).length ? 'waiting' : 'synced', commits: 0, message: null });
 
     let taken = { state: 'synced', commits: 0 };
     if (there.head) {
@@ -425,18 +454,99 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
   async reconnect() {
     for (const session of this.sessions.items.values()) {
       if (this.closed || !session.remote || session.process || session.stopping || !this.reach.get(placeKey(session.remote))) continue;
-      if (session.open && session.connectionLost && !session.launching) await this.sessions.resume(session.id).catch(() => {});
+      if (session.open && session.connectionLost && !session.launching) await this.sessions.resume(session.id, undefined, { rejoin: true }).catch(() => {});
       // A tab closed while the other computer was unreachable ends there now.
-      else if (!session.open && (session.endThere || this.running(session))) await this.end(session);
+      // One that runs without that wish was continued on another device.
+      else if (!session.open && session.endThere) await this.end(session);
     }
   }
+
+  // ---- One list of chats for all devices -------------------------------------------
+  // A chat belongs to the computer it runs on, not to the device that started it. Each
+  // device follows the list there: what another one started becomes a tab here, and what
+  // another one closed goes into History here.
+  followAll() {
+    if (!this.watching) return;
+    const places = this.places().filter(place => place.system !== 'windows');
+    for (const [key, watcher] of this.watchers) if (!places.some(place => placeKey(place) === key)) watcher.end();
+    if (!this.closed) for (const place of places) if (!this.watchers.has(placeKey(place))) this.follow(place);
+  }
+  follow(place) {
+    const key = placeKey(place); let child, timer, wait = 3000, ended = false;
+    const connect = () => {
+      if (ended || this.closed) return;
+      let text = ''; const current = child = this.start(place, watchScript(this.every)); current.stdout.setEncoding('utf8');
+      current.stdout.on('data', data => {
+        text += data; let end;
+        while ((end = text.indexOf('\n.\n')) >= 0 || text.startsWith('.\n')) {
+          const block = end >= 0 ? text.slice(0, end) : ''; text = text.slice(end >= 0 ? end + 3 : 2); wait = 3000;
+          this.seen.set(key, readChats(block)); void this.follows(place);
+        }
+      });
+      current.stderr.resume(); current.stdin.on('error', () => {}); current.once('error', () => {});
+      current.once('close', () => { if (ended || this.closed) return; timer = setTimeout(connect, wait); timer.unref(); wait = Math.min(60_000, wait * 2); });
+    };
+    this.watchers.set(key, { end: () => { ended = true; clearTimeout(timer); child?.stdin.end(); child?.stdout.destroy(); child?.stderr.destroy(); child?.unref(); this.watchers.delete(key); this.seen.delete(key); } });
+    connect();
+  }
+  // The project here that a folder there belongs to.
+  topOf(place, dir) {
+    if (this.self) { const top = path.join(this.self.home, dir), root = path.join(this.self.home, 'mrmak'); return within(root, top) && top !== root && existsSync(path.join(top, '.git')) ? top : null; }
+    return [...this.projects.values()].find(item => item.dir === dir && placeKey(item) === placeKey(place) && existsSync(item.top))?.top || null;
+  }
+  // Running chats of projects that this computer does not have. They cannot be a tab here.
+  others(place) { return (this.seen.get(placeKey(place))?.chats || []).filter(chat => !this.sessions.items.has(chat.id) && !this.topOf(place, chat.dir)).map(({ name, project, agent }) => ({ name, project, agent })); }
+  async follows(place) {
+    const list = this.seen.get(placeKey(place)); if (!list || this.closed) return;
+    // A list can be older than what was just done here. What is too fresh is looked at again.
+    let later = false;
+    for (const chat of list.chats) {
+      const session = this.sessions.items.get(chat.id);
+      // The phone's view follows the terminal instead of changing it for everyone.
+      if (this.self && session?.process && chat.cols >= 20 && chat.rows >= 5 && (session.cols !== chat.cols || session.rows !== chat.rows)) this.sessions.resize(chat.id, chat.cols, chat.rows);
+      if (session?.open || session?.endThere || session?.ending || session?.launching || session?.stopping || this.adopting.has(chat.id)) continue;
+      if (session?.endedAt && Date.now() - session.endedAt < 10_000) { later = true; continue; }
+      const top = session?.remote?.top || this.topOf(place, chat.dir);
+      if (!top) continue;
+      this.adopting.add(chat.id);
+      this.adopt(place, chat, top).catch(() => {}).finally(() => this.adopting.delete(chat.id));
+    }
+    for (const id of list.closed) {
+      const session = this.sessions.items.get(id);
+      if (!session?.open || !session.remote) continue;
+      if (session.launching || session.process && Date.now() - session.startedAt < 10_000) { later = true; continue; }
+      this.sessions.closedElsewhere(session);
+    }
+    if (later) { clearTimeout(this.recheck); this.recheck = setTimeout(() => void this.follows(place), 5000); this.recheck.unref(); }
+    this.changed(this.overview());
+  }
+  async adopt(place, chat, top) {
+    const remote = { ...place, top, prefix: chat.prefix, dir: chat.dir, tmux: true, ...(this.self && chat.project && { project: chat.project }) };
+    const session = this.sessions.items.get(chat.id) || await this.sessions.adopt({ ...chat, cwd: path.join(top, chat.prefix || ''), remote });
+    if (!this.projects.has(this.key(remote))) this.note(remote, {});
+    session.workingThere = chat.busy;
+    await this.history(session).catch(() => {});
+    await this.sessions.resume(session.id, undefined, { rejoin: true });
+  }
+  // Its answers so far are copied first, so that they do not count as news.
+  async history(session) {
+    if (!['claude', 'codex'].includes(session.agent) || session.agent === 'claude' && !session.nativeId) return;
+    if (session.agent === 'claude' ? existsSync(mirrorFile(session)) : this.rollouts(session).length) return;
+    const text = await this.run(session.remote, historyScript(session.agent, session.id, session.nativeId), { timeout: 120_000 }), head = text.indexOf('\n');
+    const name = text.slice(0, head).trim(), complete = text.slice(head + 1, text.lastIndexOf('\n') + 1);
+    if (head < 0 || !/^[\w.-]{1,220}\.jsonl$/.test(name)) return;
+    await mkdir(session.mirrorDir, { recursive: true }); await writeFile(path.join(session.mirrorDir, name), complete);
+    if (session.agent === 'codex') session.nativeId = (await readCodexMetadata(path.join(session.mirrorDir, name)))?.id || session.nativeId;
+  }
+
   // At start, after sleep, and every few minutes.
   watch() {
+    this.watching = true;
     let last = Date.now(), next = 0, wait = TICK;
     const tick = async () => {
       const now = Date.now();
       if (now - last > TICK * 3) { next = 0; wait = TICK; this.checks.clear(); }
-      last = now;
+      last = now; this.followAll();
       if (now < next || this.collecting || !this.places().length) return;
       await this.collectAll().catch(() => {});
       // Unreachable, for example while Wi-Fi returns after sleep: try again soon, then less often.
@@ -487,6 +597,7 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
   }
   async endNow(session) {
     try { await this.run(session.remote, endScript(session.id), { timeout: 30_000 }); } catch { return; /* The next collection ends it. */ }
+    session.endedAt = Date.now();
     if (session.endThere) { session.endThere = undefined; this.sessions.changed(session); }
     const entry = this.projects.get(this.key(session.remote));
     if (entry?.live) this.note(session.remote, { live: entry.live.filter(id => id !== session.id) });
@@ -501,7 +612,7 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
     await this.run(session.remote, `set -e; d="$HOME/mrmak/.run/observer"; mkdir -p "$d/opencode/v2"; while IFS= read -r name && IFS= read -r text; do printf '%s' "$text" | base64 -d > "$d/$name.new"; mv -f "$d/$name.new" "$d/$name"; done`, { input: parts.join('') });
   }
   // The terminal command for a chat: its agent in the project folder on the other computer.
-  command(session, { initialPrompt } = {}) {
+  command(session, { initialPrompt, rejoin } = {}) {
     const { remote, nativeId, agent } = session, choice = { bypass: session.bypass, effort: session.effort };
     const note = `You run on the computer "${remote.host}". The owner works on another computer and may be offline for hours. Only this project folder is copied back to them: keep every result, export and note inside it. node_modules, virtual environments and tool caches are not copied.`;
     // The conversation's own options (which one to resume) come from the script there.
@@ -510,7 +621,9 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
       return agentArguments(agent, { ...choice, resumeId, initialPrompt: resuming ? undefined : initialPrompt }).map(posix).join(' ');
     };
     const known = agent === 'claude' ? existsSync(mirrorFile(session)) && statSync(mirrorFile(session)).size > 0 : agent === 'codex' && !!this.rollouts(session).length;
-    const script = startScript({ id: session.id, agent, command: CLIS.find(item => item.id === agent).command, label: labelOf(agent), nativeId, host: remote.host, dir: remote.dir, prefix: remote.prefix, message: this.message(remote.host, session.name, agent), cols: session.cols, rows: session.rows, known, args });
+    const script = startScript({ id: session.id, agent, command: CLIS.find(item => item.id === agent).command, label: labelOf(agent), nativeId, host: remote.host, dir: remote.dir, prefix: remote.prefix, message: this.message(remote.host, session.name, agent), cols: session.cols, rows: session.rows, known, args, rejoin, quiet: !!this.self,
+      info: { name: session.name, project: remote.project || path.basename(remote.top), group: session.group || null, bypass: session.bypass, effort: session.effort, model: session.model, createdAt: session.createdAt } });
+    if (this.self) return { file: '/bin/sh', args: ['-c', `export HOME=${posix(this.self.home)}; unset TMUX NODE_OPTIONS\n${script}`] };
     return { file: this.ssh.file, args: [...this.ssh.args, ...OPTIONS, '-e', 'none', '-tt', `${remote.user}@${remote.host}`, wrapped(script, this.system(remote))] };
   }
   // A Codex chat's copied files, oldest first.
@@ -624,7 +737,8 @@ reader=$!; cat >/dev/null; kill "$reader" 2>/dev/null` : followScript(agent, ses
     return result;
   }
   async close() {
-    this.closed = true; clearInterval(this.timer);
+    this.closed = true; clearInterval(this.timer); clearTimeout(this.recheck);
+    for (const watcher of [...this.watchers.values()]) watcher.end();
     for (const mirror of [...this.mirrors.values()]) mirror.end();
     // The app allows 8 s to quit. What an exchange misses follows when the chat reopens.
     await Promise.race([Promise.allSettled([...this.queues.values()]), new Promise(resolve => setTimeout(resolve, 2500).unref())]);

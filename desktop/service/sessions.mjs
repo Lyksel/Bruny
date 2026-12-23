@@ -15,6 +15,7 @@ import { projectKey } from './recent-projects.mjs';
 import { rememberedChoice } from './chat-models.mjs';
 import { statusSettings } from './claude-status.mjs';
 import { accountEnvironment } from './accounts.mjs';
+import { CLOSED } from './remote-scripts.mjs';
 import { ptyOptions, quietPty } from './platform.mjs';
 import { composerText, terminalPrompt } from './terminal-prompt.mjs';
 import { opencodeVersion, opencodeEnvironment, readOpencodeState, watchOpencode } from './opencode.mjs';
@@ -113,7 +114,7 @@ export class Sessions extends EventEmitter {
     for (const session of this.items.values()) {
       if (this.closed) return;
       if (!session.open) continue;
-      try { await this.resume(session.id); }
+      try { await this.resume(session.id, undefined, { rejoin: true }); }
       catch (error) { session.restoreError = error.message; session.status = 'stopped'; this.changed(session); }
     }
   }
@@ -266,6 +267,7 @@ export class Sessions extends EventEmitter {
         if (exitCode === 255 && session.open && !session.stopping) { session.connectionLost = true; session.restoreError = session.remote.tmux ? `The connection to ${session.remote.host} ended. The agent keeps working there; Bruny reconnects by itself.` : `The connection to ${session.remote.host} ended. Reconnect to continue this conversation.`; }
         const mirror = this.remote.mirrors.get(session.id);
         setTimeout(() => mirror?.end(), 2500).unref();
+        if (exitCode === CLOSED && session.open) { this.closedElsewhere(session); return; }
         if (!session.connectionLost) this.emit('turn-ended', session);
       }
       this.changed(session);
@@ -768,7 +770,9 @@ export class Sessions extends EventEmitter {
     setTimeout(() => { try { if (session.process === proc) proc.write('\x03'); } catch { /* Process already exited. */ } }, 500).unref();
     setTimeout(() => { try { if (session.process === proc) proc.kill(); } catch { /* Process already exited. */ } }, 3500).unref();
   }
-  async resume(id, nativeId) {
+  // `rejoin` returns to a chat by itself, for example after a restart. One that another device
+  // closed in the meantime then goes into History instead of starting again.
+  async resume(id, nativeId, { rejoin = false } = {}) {
     nativeConversationId(nativeId);
     if (this.closed) throw new Error('Bruny is shutting down');
     const session = this.get(id);
@@ -798,11 +802,27 @@ export class Sessions extends EventEmitter {
     if (session.launching) await session.launching;
     else {
       // A chat elsewhere first exchanges commits; a failed exchange is shown, not fatal.
-      session.launching = (session.remote ? this.remote.syncSession(session, { opening: true }) : Promise.resolve()).then(() => this.launch(session, resumeId, nativeWatch));
+      session.launching = (session.remote ? this.remote.syncSession(session, { opening: true }) : Promise.resolve()).then(() => this.launch(session, resumeId, nativeWatch, { rejoin }));
       try { await session.launching; } finally { session.launching = null; }
     }
     await this.persist();
     return publicSession(session);
+  }
+  // A chat that another device started on a computer both use becomes a tab here.
+  async adopt({ id, agent, name, cwd, bypass, nativeId, effort, model, group, project, createdAt, remote }) {
+    const now = new Date().toISOString(), safe = (read, other) => { try { return read(); } catch { return other; } };
+    const session = this.make({
+      id, agent, name: safe(() => englishTitle(name, 'Conversation'), 'Conversation'), cwd, bypass, nativeId, effort, model, remote, createdAt, updatedAt: now, lastInputAt: null, lastOutputAt: null,
+      tabOrder: Math.max(-1, ...this.list().map(item => item.tabOrder)) + 1, group: this.autoGroup?.() ? this.remote.self && safe(() => groupLabel(group || project), null) || this.projectGroup(cwd) : null,
+      open: true, pinned: false, status: 'starting', preview: '', hasConversation: true, restoreError: null, attention: false, cols: 90, rows: 32,
+    });
+    this.items.set(id, session); await this.hydrate(session); this.changed(session); await this.persist();
+    return session;
+  }
+  // Closed on another device: only the tab goes, there is nothing left to end.
+  closedElsewhere(session) {
+    session.open = false; session.endThere = undefined; session.connectionLost = undefined; session.restoreError = null; session.updatedAt = new Date().toISOString();
+    session.process?.kill(); this.changed(session); this.emit('closed-elsewhere', session.id);
   }
   // Closing a tab puts the chat into History and ends its agent, on another computer too: at
   // once, or as soon as that computer can be reached. Nothing goes on there unseen.

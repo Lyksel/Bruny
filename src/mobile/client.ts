@@ -12,9 +12,13 @@ interface MobileState {
   device?: { id: string; name: string }; defaultAgent?: string; defaultBypass?: boolean
   dictation?: DictationInfo
   mutedChats?: string[]; computers?: Computer[]; accounts?: AccountInfo[]; projectColors?: Record<string, string>
+  /** Set where Bruny runs on the computer that stays on; its name. */ here?: string | null
+  /** The other address, for when this computer is off. Kept for exactly that moment. */ alwaysOn?: { name: string; origin: string } | null
 }
 export interface MobileEvent { type: string; id?: string; session?: ChatSession; sessions?: ChatSession[]; data?: string; sequence?: number; error?: string; dictation?: DictationInfo; mutedChats?: string[] }
-let state: MobileState = { ready: false, authenticated: false, connected: false, error: '', sessions: [], agents: [], selectedId: localStorage.getItem('mrmak.mobile.selected') }
+const ALWAYS_ON = 'mrmak.mobile.always-on'
+function savedAlwaysOn(): MobileState['alwaysOn'] { try { const value = JSON.parse(localStorage.getItem(ALWAYS_ON) || 'null'); return value && /^https:\/\/[a-z0-9.-]+\.ts\.net(:\d+)?$/i.test(value.origin) ? { name: String(value.name), origin: value.origin } : null } catch { return null } }
+let state: MobileState = { ready: false, authenticated: false, connected: false, error: '', sessions: [], agents: [], selectedId: localStorage.getItem('mrmak.mobile.selected'), alwaysOn: savedAlwaysOn() }
 const listeners = new Set<() => void>(), events = new Set<(event: MobileEvent) => void>()
 let socket: WebSocket | null = null, timer = 0, heartbeat = 0, handshake = 0, starting = false, stopped = false, connectionVersion = 0
 let bootstrapAbort: AbortController | null = null, lastResume = 0, authRejected = false
@@ -77,9 +81,10 @@ export async function startMobile() {
   starting = true
   const version = connectionVersion, controller = new AbortController(); bootstrapAbort = controller
   try {
-    const initial = await mobileApi<Pick<MobileState, 'sessions' | 'agents' | 'device' | 'defaultAgent' | 'defaultBypass' | 'dictation' | 'mutedChats' | 'computers' | 'accounts' | 'projectColors'>>('/bootstrap', undefined, anySignal([controller.signal, AbortSignal.timeout(8000)]))
+    const initial = await mobileApi<Pick<MobileState, 'sessions' | 'agents' | 'device' | 'defaultAgent' | 'defaultBypass' | 'dictation' | 'mutedChats' | 'computers' | 'accounts' | 'projectColors' | 'here' | 'alwaysOn'>>('/bootstrap', undefined, anySignal([controller.signal, AbortSignal.timeout(8000)]))
     if (version !== connectionVersion || controller.signal.aborted) return
     authRejected = false
+    localStorage.setItem(ALWAYS_ON, JSON.stringify(initial.alwaysOn || null))
     update({ ...initial, ready: true, authenticated: true, error: '', selectedId: initial.sessions.some(item => item.id === state.selectedId) ? state.selectedId : null })
     const url = new URL('/mobile/events', location.href); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = new WebSocket(url); socket = ws; lastReply = Date.now(); lastPing = 0

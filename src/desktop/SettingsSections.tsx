@@ -60,7 +60,7 @@ function ComputerForm({ value, cancel, saved }: { value?: ComputerStatus; cancel
     <div className="setting-actions"><button className="desk-primary" disabled={busy}>{busy ? 'Testing…' : 'Test & save'}</button>{cancel && <button type="button" className="desk-secondary" onClick={cancel}>Cancel</button>}</div>
   </form>
 }
-function ComputerCard({ item, running, projects }: { item: ComputerStatus; running: number; projects: RemoteOverview['projects'] }) {
+function ComputerCard({ item, running, others = [], projects }: { item: ComputerStatus; running: number; others?: RemoteOverview['computers'][number]['others']; projects: RemoteOverview['projects'] }) {
   const { agents } = useDesktop()
   const [editing, setEditing] = useState(false), [removing, setRemoving] = useState(false), [result, setResult] = useState<ComputerTest | null>(null), [done, setDone] = useState('')
   const { busy, error, run } = useChange()
@@ -75,6 +75,7 @@ function ComputerCard({ item, running, projects }: { item: ComputerStatus; runni
     <Problem text={error} />
     {done && <p className="setting-done" role="status">{done}</p>}
     {result && <TestResult result={result} />}
+    {!!others.length && <details className="computer-projects" open><summary>{others.length} running in projects this computer does not have</summary><ul>{others.map((chat, index) => <li key={index}><span>{chat.name}</span><small>{chat.project || 'Another project'} · {agents.find(agent => agent.id === chat.agent)?.label || chat.agent}</small></li>)}</ul></details>}
     {!!projects.length && <details className="computer-projects"><summary>{projects.length} {projects.length === 1 ? 'project' : 'projects'} there</summary><ul>{projects.map(project => <li key={project.path} title={project.path}><span>{project.name}{project.running && ' · running'}</span><small className={project.details || ['conflict', 'blocked', 'error'].includes(project.state || '') ? 'problem' : ''}>{project.details || ['conflict', 'blocked', 'error'].includes(project.state || '') ? project.message : `${syncLabels[project.state || ''] || 'Waiting'} · ${when(project.lastAt)}`}</small></li>)}</ul></details>}
   </article>
 }
@@ -89,7 +90,7 @@ export function ComputersSection() {
     <article className="computer-card" aria-label="This computer"><header><i className="connected-dot" /><span><strong>This computer</strong><small>Bruny runs here</small></span></header>
       <div className="computer-agents">{agents.filter(agent => agent.id !== 'shell').map(agent => <span key={agent.id} className={agent.available ? '' : 'missing'} title={agent.available ? `${agent.label} is ready` : `${agent.label} is not installed here`}><AgentLogo agent={agent.id} size={14} />{agent.label}</span>)}</div>
       {agents.some(agent => !agent.available) && <p><button type="button" className="setting-link" onClick={() => openSettings('setup')}>See what is missing and how to add it</button></p>}</article>
-    {computers.map(item => <ComputerCard key={item.id} item={item} running={remote?.computers.find(other => other.id === item.id)?.running || 0} projects={(remote?.projects || []).filter(project => project.computer === item.id)} />)}
+    {computers.map(item => <ComputerCard key={item.id} item={item} running={remote?.computers.find(other => other.id === item.id)?.running || 0} others={remote?.computers.find(other => other.id === item.id)?.others} projects={(remote?.projects || []).filter(project => project.computer === item.id)} />)}
     {added && <TestResult result={added} />}
     {adding || !saved.length ? <article className="computer-card"><strong className="computer-new">Add a computer</strong><p>Windows, Linux or macOS. SSH has to be switched on there once, and this computer needs a key for it.</p><ComputerForm cancel={saved.length ? () => setAdding(false) : undefined} saved={value => { setAdded(value); setAdding(false) }} /></article>
       : <button className="desk-secondary computer-add" onClick={() => { setAdding(true); setAdded(null) }}><Icon name="plus" size={15} />Add a computer</button>}

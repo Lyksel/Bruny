@@ -122,6 +122,8 @@ to see it at full size. Sample conversations shown.*
   access, scan the QR code and confirm the matching code on the desktop.
 - **Pick up where you left off.** Pair once, then reopen the same phone shortcut.
   Phone and desktop can show different chats while sharing the conversation.
+- **Leave the PC off.** Bruny can also run on a [Linux computer that stays on](docs/mobile-access.md#while-your-computer-is-off);
+  the phone then reaches the chats there directly.
 - **Speak a draft.** Tap the microphone, record your message and stop to
   transcribe it. Review the text before pressing Send.
 - **Review the result.** Enlarge shared images, play videos, or reopen a report

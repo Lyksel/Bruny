@@ -72,7 +72,18 @@ On Linux and macOS the agent runs in `tmux` there. When this computer sleeps, sh
 connection, the turn continues, and the project is committed there after every turn.
 If the agent asks something, it waits for you. Closing a chat's tab ends it there, or at the
 next contact when that computer cannot be reached (History says so);
-quitting Bruny does not.
+closing the window or quitting Bruny does not. After a start the tabs are back.
+
+A Linux server only keeps programs of a user who is not signed in when that is allowed once:
+`loginctl enable-linger` there. Without it, chats can end with the last connection.
+
+## The same tabs on every device
+
+Every device that uses the computer shows the chats running there as tabs, within seconds
+and also after a restart, whichever device started them. Both see the same terminal.
+Closing the tab on one device ends the chat, and it moves to History on the others.
+Settings > Computers names running chats in projects that this device does not have. This needs
+`tmux` there; chats on a Windows computer stay with the device that started them.
 
 ## Always the same state everywhere
 
@@ -120,7 +131,8 @@ their tools write again, and separate Git repositories inside the project.
   computer are not sent there. Git LFS content and submodules are not copied.
 - Only the project folder returns. Claude is told so at the start of each chat; tell other agents.
 - Attached files are copied to `.mrmak-files` in the project there, up to 100 MB each.
-- Your phone reaches these chats through this computer, so it needs this one on.
+- Your phone reaches these chats through this computer. To use it while this one is off, [set Bruny up there too](mobile-access.md#while-your-computer-is-off).
+- A chat started there from the phone begins with the work that is there. What only exists on another computer follows when that one collects again.
 - The phone chooses the computer and answers all of these questions as well.
 
 ## For developers
@@ -137,6 +149,13 @@ been still for ten seconds; a turn in progress is never committed or pushed into
 Claude's transcript is copied byte for byte to `.mrmak/remote/<chat>/`, so finish
 notices, Conversation and the phone read it like a local one. Known projects are in
 `.mrmak/remote/projects.json`.
+
+Every chat there has a `<chat>.json` in `~/mrmak/.run` that says what it is, and a
+`<chat>.closed` once a device ended it. One light connection per computer follows that list
+(`LIST_CHATS`); its values are checked before one becomes a tab or a path. `always-on.mjs`
+installs the service on such a computer. `main.mjs --always-on` runs it there: `RemoteComputer`
+then has a `self`, uses the clones in place and runs the same scripts without SSH.
+`shared-chats.test.mjs` covers both with stand-ins and never touches the real service manager.
 
 `remote.test.mjs` and `remote-ui.mjs` run against stand-ins for SSH and for the agents,
 including a second computer and Windows answering with cmd and PowerShell.

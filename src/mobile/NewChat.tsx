@@ -43,7 +43,7 @@ export default function NewChat({ close, opened }: { close: () => void; opened: 
     <label>Agent<select value={agent} onChange={event => setPicked(event.target.value)}>{agents.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
     {!!state.computers?.length && <fieldset className="mobile-places"><legend>Where?</legend>{current ? list.map(item => <label key={item.id} className={item.problem ? 'blocked' : ''}><input type="radio" name="place" checked={where === item.id} disabled={!!item.problem} onChange={() => setPlace(item.id)} /><span><strong>{item.name}</strong><small>{item.problem || (item.id === 'local' ? 'Works while Bruny is open' : 'Connected')}</small></span></label>) : <p>Checking your computers…</p>}</fieldset>}
     {mine.length > 1 && <label>Account<select value={account} onChange={event => setChosen(event.target.value)}>{mine.map(item => <option key={item.id} value={item.id}>{[item.name, accountNote(item)].filter(Boolean).join(' · ')}</option>)}</select></label>}
-    <p>Permissions and effort come from the settings on your PC.</p>
+    <p>Permissions and effort come from the settings {state.here ? `on ${state.here}` : 'on your PC'}.</p>
     {error && <p className="mobile-error" role="alert">{error}</p>}
     <button className="mobile-primary" disabled={busy || !agent || !state.connected}>{busy ? 'Getting everything ready…' : 'Open chat'}<Icon name="arrow" size={17} /></button></form></div>
 }
