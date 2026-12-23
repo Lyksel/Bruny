@@ -104,8 +104,10 @@ Claude Code or Antigravity for the coordinator and choose it under **Settings >
 Speech**. Its model follows that agent's configuration; for Codex an optional
 `MRMAK_COORDINATOR_MODEL` overrides it. Model access depends on your account.
 
-Voice requests can focus a chat, inspect a report, update a card or hand a larger
-task to a worker. Direct actions stay quick; a visible worker handles deliverables.
+**King**, the crown in Chats, takes typed and spoken requests. King can do nearly everything
+you do by hand in Bruny, such as starting a chat on another computer, and hands larger
+tasks to a worker. Raising chat permissions, approving a phone and entering sign-in codes
+stay with you. Direct actions stay quick; a visible worker handles deliverables.
 Task-specific voice requests can use medium, high or xhigh effort. A direct
 request to open a new chat uses the same `xhigh` default as the **+** button.
 Max requires an explicit request. The app reports tool results before calling

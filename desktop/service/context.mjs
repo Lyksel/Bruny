@@ -7,6 +7,8 @@ import { commandPath } from './agents.mjs';
 import { within } from './util.mjs';
 const execute = promisify(execFile);
 
+// Files that hold keys or sign-ins. No assistant reads them.
+export const credentialFile = /(?:^|[/\\])(?:\.env(?:\..*)?|auth\.[^/\\]+|tokens?\.[^/\\]+|credentials\.[^/\\]+|settings\.local\.json)$/i;
 export class ContextLibrary {
   constructor(repo) {
     this.repo = repo;
@@ -43,7 +45,7 @@ export class ContextLibrary {
     const trustedSkill = (await Promise.all(this.skillRoots.map(root => realpath(root).catch(() => null)))).some(root => root && within(root, actual));
     const relative = path.relative(this.repo, actual);
     const privateFile = relative.split(/[\\/]/).some(part => part.startsWith('.'));
-    const credential = /(?:^|[/\\])(?:\.env(?:\..*)?|auth\.[^/\\]+|tokens?\.[^/\\]+|credentials\.[^/\\]+|settings\.local\.json)$/i.test(actual);
+    const credential = credentialFile.test(actual);
     if ((!within(this.repo, actual) && !trustedSkill) || (!trustedSkill && privateFile) || credential || !/\.(md|txt|json|toml|ya?ml)$/i.test(actual)) throw new Error('Read a repository context document or an installed skill. Private runtime and credential files are excluded.');
     if ((await stat(actual)).size > 2 * 1024 * 1024) throw new Error('Choose a context document smaller than 2 MB.');
     const text = await readFile(actual, 'utf8');

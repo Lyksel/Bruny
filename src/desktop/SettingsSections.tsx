@@ -1,4 +1,4 @@
-import TalkAgent from './TalkAgent'
+import KingAgent from './KingAgent'
 import { useEffect, useState } from 'react'
 import { api, onServiceEvent, openSettings, reportError, surface, useDesktop, windowAction } from './client'
 import type { AgentId, ChatSession, ComputerStatus, ComputerTest, Effort, ProjectChoice, RemoteOverview, Settings } from './types'
@@ -220,8 +220,8 @@ export function SpeechSection() {
   const { settings, repo } = useDesktop(), dictation = useDictation(), { busy, error, change } = useChange()
   return <section className="settings-speech"><DictationSettings info={dictation.info} onChange={dictation.choose} />
     <VoiceSetup />
-    <h3>Talk to Bruny</h3>
-    <TalkAgent label="Agent" disabled={busy} /><p>It answers what you type or say, with its usual sign-in and limits. Your chats are not affected.</p>
+    <h3>King</h3>
+    <KingAgent label="Agent" disabled={busy} /><p>King answers what you type or say and runs Bruny for you: chats, computers, projects, files and settings. The agent uses its usual sign-in and limits.</p>
     <label>Voice<select disabled={busy} value={settings.voiceName || 'cedar'} onChange={event => void change({ voiceName: event.target.value })}><option value="cedar">Cedar</option><option value="marin">Marin</option></select></label>
     <label>Coordinator reasoning<select disabled={busy} value={settings.coordinatorEffort || 'medium'} onChange={event => void change({ coordinatorEffort: event.target.value as Settings['coordinatorEffort'] })}><option value="medium">Medium</option><option value="high">High</option></select></label><p>Voice changes apply to your next conversation.</p>
     <Problem text={error} /><p className="settings-repo" title={repo}>Skills, knowledge and processes belong to {repo}</p>

@@ -103,7 +103,7 @@ html[data-workspace-theme] .home .entity-card:hover{border-color:var(--cat,var(-
 .rail-tool span{font:600 11px var(--font-body)}
 .rail-chats{color:var(--on-accent)!important;background:linear-gradient(120deg,var(--pink),var(--purple))!important}
 .voice-dock.workspace .voice-nose{padding:0 16px 0 9px;height:46px;background:var(--surface-solid);border-color:color-mix(in srgb,var(--pink) 45%,transparent);color:var(--text)!important}
-.voice-dock.workspace .voice-controls .voice-nose>.mak-logo{width:30px;height:30px}
+.voice-dock.workspace .voice-controls .voice-nose>.crown{width:28px;height:28px}
 .voice-dock.workspace .voice-nose>span{max-width:none;opacity:1;margin-left:9px;font-size:13px;font-weight:600}
 .voice-dock.workspace .voice-caption-toggle{width:auto;height:46px;gap:7px;padding:0 14px;border-radius:25px;opacity:1;transform:none;color:var(--text)!important;font-size:13px;font-weight:600}
 

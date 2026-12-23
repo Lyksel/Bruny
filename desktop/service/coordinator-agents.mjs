@@ -7,7 +7,7 @@ import { AGENTS, childEnvironment, commandPath, wrapCommand } from './agents.mjs
 import { terminateProcessTree } from './platform.mjs';
 import { body, equalSecret, secret } from './util.mjs';
 
-// "Talk to Bruny" through Claude Code or Antigravity instead of Codex. Each runs as one
+// King, the coordinator, through Claude Code or Antigravity instead of Codex. Each runs as one
 // lasting process that reads requests and writes answers as JSON lines:
 //   https://code.claude.com/docs/en/headless, https://antigravity.google/docs/cli/headless/
 // Its only tools are Bruny's own, offered by a server that listens on this computer alone.
@@ -19,7 +19,7 @@ export function coordinatorAgent(chosen, find = commandPath) {
   return coordinatorAgents.find(agent => find(AGENTS.find(item => item.id === agent).command)) || 'codex';
 }
 
-// Loaded when Talk starts, not at every start of Bruny.
+// Loaded when King starts, not at every start of Bruny.
 const protocol = () => Promise.all([import('@modelcontextprotocol/sdk/server/index.js'), import('@modelcontextprotocol/sdk/server/streamableHttp.js'), import('@modelcontextprotocol/sdk/types.js')]);
 export class ToolServer {
   /** `call(name, args)` resolves to { success, text }. */
@@ -94,7 +94,7 @@ export class StreamAgent {
   }
   async start() {
     const file = this.find(AGENTS.find(item => item.id === this.agent).command, this.env);
-    if (!file) throw new Error(`${agentLabel(this.agent)} is not installed on this computer. Settings, What is missing shows how, or choose another agent for Talk.`);
+    if (!file) throw new Error(`${agentLabel(this.agent)} is not installed on this computer. Settings, What is missing shows how, or choose another agent for King.`);
     await mkdir(this.folder, { recursive: true }); await this.server.start();
     const command = wrapCommand(file, await this.kind.prepare(this));
     const child = this.child = spawn(command.file, command.args, { cwd: this.folder, env: this.env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });

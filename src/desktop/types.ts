@@ -82,7 +82,7 @@ export interface Preview { path: string; name: string; size: number; kind: 'docu
 export interface DesktopState {
   ready: boolean; connected: boolean; error: string | null; repo: string; contentBase: string
   agents: AgentInfo[]; accounts: AccountInfo[]; sessions: ChatSession[]; selectedId: string | null; notices: Notice[]
-  settings: Settings; remote?: RemoteOverview; coordinator: string; /** The agent Talk uses while Settings has no choice. */ coordinatorAgent?: AgentId; voice: { configured: boolean; owner: VoiceOwner | null }
+  settings: Settings; remote?: RemoteOverview; coordinator: string; /** The agent King uses while Settings has no choice. */ coordinatorAgent?: AgentId; voice: { configured: boolean; owner: VoiceOwner | null }
   operations: Operation[]; preview: Preview | null
   /** What the Chats window shows, and the page of Settings that is open. */
   view: 'chat' | 'workspace'; settingsPage: SettingsPage | null; onTop: boolean

@@ -14,6 +14,16 @@ export function AgentLogo({ agent, size = 18 }: { agent: AgentId; size?: number 
 export function Nose({ size = 30, tone = 'pink' }: { size?: number; tone?: 'pink' | 'black' }) {
   return <MakLogo size={size} tone={tone} />
 }
+/** King's crown, in its own colors on every theme. */
+export function Crown({ size = 24 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="crown">
+    <path d="M3 8.4 7.6 12 12 5l4.4 7L21 8.4 19.2 17H4.8Z" fill="#ffc53d" stroke="#d98a00" strokeWidth="1.1" strokeLinejoin="round" />
+    <path d="M12 5v12H4.8L3 8.4 7.6 12Z" fill="#fff" opacity=".22" />
+    <rect x="4.4" y="17.8" width="15.2" height="3.2" rx="1.3" fill="#f0a417" stroke="#d98a00" strokeWidth=".8" />
+    <g stroke="#d98a00" strokeWidth=".7"><circle cx="3" cy="7.3" r="1.6" fill="#ff5fa2" /><circle cx="12" cy="3.7" r="1.9" fill="#9b6bff" /><circle cx="21" cy="7.3" r="1.6" fill="#ff5fa2" /></g>
+    <path d="m12 11.4 1.9 2.4-1.9 2.4-1.9-2.4Z" fill="#ff5fa2" />
+  </svg>
+}
 export function Icon({ name, size = 18, style }: { name: string; size?: number; style?: CSSProperties }) {
   const paths: Record<string, string> = {
     computer: 'M3 5h18v11H3ZM8 20h8M12 16v4',

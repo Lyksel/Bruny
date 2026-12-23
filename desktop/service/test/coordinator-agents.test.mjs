@@ -37,7 +37,7 @@ async function fixture(t, agent) {
   return { base, stateDir, settings, calls, coordinator, entries: async () => (await readFile(log, 'utf8')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) };
 }
 
-for (const agent of ['claude', 'antigravity']) test(`Talk works through ${agent}, with Bruny's tools only`, { timeout: 60_000 }, async t => {
+for (const agent of ['claude', 'antigravity']) test(`King works through ${agent}, with Bruny's tools only`, { timeout: 60_000 }, async t => {
   const { coordinator, calls, settings, stateDir, base, entries } = await fixture(t, agent);
   const picture = path.join(base, 'a.png'); await writeFile(picture, 'x');
   const first = await coordinator.ask({ id: 'op-1', text: 'list the chats', images: [picture] });
@@ -50,10 +50,10 @@ for (const agent of ['claude', 'antigravity']) test(`Talk works through ${agent}
   assert.ok(!start.join(' ').includes(coordinator.tools.token), 'the token is not in the process list');
   if (agent === 'claude') {
     assert.ok(start.includes('--tools=') && start.includes('--strict-mcp-config') && start.includes('--setting-sources=')); assert.equal(value('--permission-mode'), 'dontAsk');
-    assert.match(await readFile(value('--system-prompt-file'), 'utf8'), /You are Bruny[\s\S]*ORIENTATION/); assert.deepEqual(lines[1].blocks, ['text', 'image']);
+    assert.match(await readFile(value('--system-prompt-file'), 'utf8'), /You are King[\s\S]*ORIENTATION/); assert.deepEqual(lines[1].blocks, ['text', 'image']);
   } else {
     const { permissions } = JSON.parse(await readFile(value('--settings'), 'utf8')); assert.ok(permissions.deny.includes('command(*)') && permissions.deny.includes('write_file(*)')); assert.equal(permissions.allow[0], 'mcp(bruny/*)');
-    assert.match(lines[1].text, /You are Bruny[\s\S]*ORIENTATION/); assert.doesNotMatch(lines[2].text, /ORIENTATION/); assert.ok(!start.includes('--dangerously-skip-permissions'));
+    assert.match(lines[1].text, /You are King[\s\S]*ORIENTATION/); assert.doesNotMatch(lines[2].text, /ORIENTATION/); assert.ok(!start.includes('--dangerously-skip-permissions'));
   }
   const failed = await coordinator.ask({ id: 'op-3', text: 'fail now' }); assert.equal(failed.status, 'failed'); assert.match(failed.result, /Limit reached/);
   const crashed = await coordinator.ask({ id: 'op-4', text: 'crash now' }); assert.match(crashed.result, /Not signed in/);
@@ -71,7 +71,7 @@ test('the tool server answers only its own agent, and only during a request', as
   assert.equal((await coordinator.call('list_chats', {})).success, false);
 });
 
-test('Talk uses the chosen agent, otherwise the first installed one', async t => {
+test('King uses the chosen agent, otherwise the first installed one', async t => {
   const has = (...names) => name => names.includes(name) && name;
   assert.equal(coordinatorAgent('antigravity', has()), 'antigravity'); assert.equal(coordinatorAgent(undefined, has('codex', 'claude')), 'codex'); assert.equal(coordinatorAgent('kimi', has('claude', 'agy')), 'claude'); assert.equal(coordinatorAgent(null, has('agy')), 'antigravity'); assert.equal(coordinatorAgent(null, has()), 'codex');
   const repo = await mkdtemp(path.join(os.tmpdir(), 'mrmak-talk-settings-')); await mkdir(path.join(repo, 'workspace')); await writeFile(path.join(repo, 'workspace/workspace.json'), '{"entities":[]}');

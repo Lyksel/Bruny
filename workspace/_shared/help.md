@@ -124,12 +124,12 @@ complete modules into your project, and install only their required dependencies
 Use your own provider accounts and keys. A skill does not include someone else's
 subscription, running terminal, API balance or signed-in application.
 
-## Talking to Bruny
+## King
 
-Press the nose button to start or stop a voice conversation. Ask for quick actions
-such as opening a chat, finding a card, checking recent work or changing a card's
-status. For a larger task, ask Bruny to create an agent conversation and follow
-its result. You can continue working directly in any terminal.
+Press the crown to type or talk to King, who runs Bruny for you. Ask for quick actions
+such as opening a chat, starting one on another computer, finding a card, checking
+recent work, sorting tabs or changing a setting. For a larger task, ask King to create
+an agent conversation and follow its result. You can continue working directly in any terminal.
 
 Voice uses the configured API connection. Terminal agents use their own installed
 CLI and authentication; provider generation services use their own accounts.

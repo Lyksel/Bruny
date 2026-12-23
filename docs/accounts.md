@@ -56,4 +56,4 @@ its chats first. The account itself stays with the provider.
 
 - Antigravity keeps one account at a time. Bruny shows its limits only.
 - Other computers use the sign-in they have.
-- **Talk to Bruny** uses the usual account of the agent chosen for it.
+- **King** uses the usual account of the agent chosen for it.

@@ -420,6 +420,23 @@ test('a folder without Git is set up first, and everything returns', options, as
   } finally { await app.close(); await rm(outside, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {}); }
 });
 
+test('King starts a chat on the computer the user names, with its first message, and asks before it takes changes along', options, async () => {
+  const world = await fixture();
+  try {
+    const king = (name, args) => world.service.coordinator.execute(name, args, 'king', '');
+    const { computers } = await king('list_computers', { cwd: world.project });
+    assert.equal(computers[0].name, 'mini'); assert.equal(computers[0].reachable, true); assert.ok(computers[0].agents.includes('claude'));
+    await assert.rejects(king('open_chat', { agent: 'claude', name: 'Boss fight', cwd: world.project, computer: 'elsewhere' }), /not set up/);
+    await writeFile(path.join(world.project, 'game.txt'), 'open change\n');
+    const start = { agent: 'claude', name: 'Boss fight', cwd: world.project, computer: 'MINI' };
+    await assert.rejects(king('open_chat', start), error => error.details?.kind === 'uncommitted');
+    const chat = await king('open_chat', { ...start, answers: { commit: true } });
+    assert.equal(chat.remote.host, 'mini'); assert.equal(world.started.length, 0); assert.equal(git(world.project, 'status', '--porcelain'), '');
+    await world.screen(chat.id, 'READY');
+    await king('close_chat', { id: chat.id }); assert.equal(world.service.sessions.get(chat.id).open, false);
+  } finally { await world.close(); }
+});
+
 test('new commits are pulled only when nothing here is at risk', options, async () => {
   await mkdir(path.join(root, '.cache'), { recursive: true });
   const base = await mkdtemp(path.join(root, '.cache', 'pull-test-')), first = path.join(base, 'first'), second = path.join(base, 'second'), hub = path.join(base, 'hub.git');

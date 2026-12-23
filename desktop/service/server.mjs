@@ -9,6 +9,7 @@ import os from 'node:os';
 import { Sessions, sessionNews, surfaceView } from './sessions.mjs';
 import { AlwaysOn, clonedProjects } from './always-on.mjs';
 import { Coordinator, openChatArguments } from './coordinator.mjs';
+import { checkedAnswers, computerId, kingAction, typingActions } from './king-actions.mjs';
 import { coordinatorAgents } from './coordinator-agents.mjs';
 import { Files, serveFile } from './files.mjs';
 import { copyFiles, importFile, dragFiles, moveFile, recyclePath, MAX_FILE_BYTES } from './file-transfers.mjs';
@@ -310,12 +311,22 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
     sessions.input(id, attachmentText(session.remote ? await remote.paths(session, verified) : verified, session.agent), { coordinator, submit: false });
     return { attached: verified, submitted: false };
   };
+  // King takes the same routes as the buttons in the window.
+  const kingContext = {
+    settings: () => settings,
+    api: async (method, route, data) => {
+      const response = await fetch(`${origin}/api${route}`, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(method !== 'GET' && { body: JSON.stringify(data || {}) }) });
+      const value = await response.json();
+      if (!response.ok) throw Object.assign(new Error(value.error), { status: response.status, details: value.details });
+      return value;
+    },
+  };
   const coordinator = await new Coordinator({
     repo, stateDir, orientation: () => library.orientation(), settings: () => settings,
     context: () => ({ repo, localDate: localDay(), selectedId, workspaceRoute, chats: tabs(), recentNotices: notices.slice(-5), recentRequests: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-6).map(({ text, result, status }) => ({ text, result, status })) }),
     execute: async (name, args, operationId, requestText) => {
       const latestRequest = requestText || coordinator.operations.get(operationId)?.text || '';
-      if (['reopen_chat', 'send_to_chat', 'attach_files'].includes(name)) {
+      if (['reopen_chat', 'send_to_chat', 'attach_files', ...typingActions].includes(name)) {
         const target = sessions.get(args.id);
         if (target.agent === 'shell') throw new Error('Use the local shell directly. Bruny can send tasks only to agent chats.');
         if (target.bypass && settings.defaultBypass !== true) throw new Error('This chat uses bypass permissions. Send the task directly, or enable bypass yourself in Settings before using Bruny to control it.');
@@ -324,13 +335,14 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         case 'list_chats': return tabs();
         case 'search_history': return history(args.query || '').slice(0, 70);
         case 'list_projects': { const query = String(args.query || '').toLowerCase(); return (await projectList()).filter(item => `${item.name} ${item.path}`.toLowerCase().includes(query)).slice(0, 40); }
-        case 'reopen_chat': { const session = await resumeChat(args.id); focus(session.id); return session; }
-        case 'close_chat': return closeChat(args.id);
+        case 'reopen_chat': { const { allowParallel, combine, stale } = checkedAnswers(args.answers), session = await resumeChat(args.id, { allowParallel, combine, stale, ask: true }); focus(session.id); return session; }
+        case 'close_chat': return closeChat(args.id, { everywhere: args.everywhere === true });
         case 'pin_chat': return sessions.pin(args.id, args.pinned);
         case 'open_chat': {
           args = openChatArguments(args);
           if (args.bypass === true && settings.defaultBypass !== true) throw new Error('To enable bypass, choose it yourself in New chat or Settings. Bruny cannot raise the selected permission level.');
-          const session = await openChat({ agent: args.agent, cwd: args.cwd, name: taskTitle(args.name), effort: taskEffort(latestRequest, args.effort), bypass: args.bypass === false ? false : settings.defaultBypass === true });
+          // Without a place it starts where the plus of the project would start it.
+          const session = await startChat({ ...args.answers, fill: true, agent: args.agent, cwd: args.cwd, name: taskTitle(args.name), effort: taskEffort(latestRequest, args.effort), bypass: args.bypass === false ? false : settings.defaultBypass === true, ...(args.computer && { location: computerId(args.computer, settings.computers) }), ...(args.account && { account: args.account }), ...(args.group && { group: args.group }), ...(args.task && { initialPrompt: args.task }) });
           focus(session.id); return session;
         }
         case 'read_chat': return sessions.read(args.id);
@@ -355,14 +367,18 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         case 'read_context': return knowledge.read(args.path, args.offset);
         case 'list_skills': return knowledge.skills(args.query || '');
         case 'list_mcp': return mcp.list();
-        case 'get_app_settings': return { voice: settings.voiceName, style: settings.voiceStyle, agent: coordinator.label, model: coordinator.agent === 'codex' && coordinator.model || `${coordinator.label} default`, effort: settings.coordinatorEffort, billing: `${coordinator.label} sign-in for the coordinator; OpenAI API for voice` };
+        case 'get_app_settings': return { settings, voice: settings.voiceName, style: settings.voiceStyle, agent: coordinator.label, model: coordinator.agent === 'codex' && coordinator.model || `${coordinator.label} default`, effort: settings.coordinatorEffort, billing: `${coordinator.label} sign-in for the coordinator; OpenAI API for voice` };
         case 'update_voice': {
           if (typeof args.style === 'string' && args.style.trim()) settings.voiceStyle = args.style.trim().slice(0, 1800);
           if (['cedar', 'marin'].includes(args.voice)) settings.voiceName = args.voice;
           await saveSettings(); broadcast('settings', { settings });
           return { saved: true, voice: settings.voiceName, style: settings.voiceStyle, applies: 'Next voice connection. Reconnect to apply the saved voice and personality.' };
         }
-        default: throw new Error('Unknown coordinator tool');
+        default: {
+          const action = kingAction(name, args, kingContext);
+          if (!action) throw new Error('Unknown coordinator tool');
+          return action;
+        }
       }
     },
   }).init();

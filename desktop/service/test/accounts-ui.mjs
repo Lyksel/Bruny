@@ -73,7 +73,7 @@ try {
 
   // Voice: one click, visible progress, and the button is gone afterwards.
   service.voiceSetup.run = async job => { service.voiceSetup.show(job, 'Downloading the voice model…', 55); await new Promise(resolve => { finishVoice = resolve; }); voiceReady = true; };
-  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('button', { name: 'Speech', exact: true }).click(); await page.locator('.settings-speech').getByLabel('Agent for Talk').selectOption('claude'); await expect.poll(() => service.coordinator.agent).toBe('claude'); const voice = page.locator('[data-voice=dictation]');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('button', { name: 'Speech', exact: true }).click(); await page.locator('.settings-speech').getByLabel('Agent for King').selectOption('claude'); await expect.poll(() => service.coordinator.agent).toBe('claude'); const voice = page.locator('[data-voice=dictation]');
   await voice.getByRole('button', { name: 'Set up' }).click(); await voice.getByText(/Downloading the voice model… 55%/).waitFor(); assert.equal(await page.locator('[data-voice=read-aloud]').getByRole('button', { name: 'Set up' }).isDisabled(), true); await shot('speech');
   finishVoice(); await voice.getByText('Ready', { exact: true }).waitFor(); assert.equal(await voice.getByRole('button').count(), 0);
   await page.getByRole('button', { name: 'What is missing', exact: true }).click(); await page.locator('[data-voice=read-aloud]').waitFor(); await page.locator('[data-setup=codex]').getByRole('button', { name: 'Sign in under Accounts' }).click(); await page.getByRole('heading', { name: 'Accounts', exact: true }).waitFor();

@@ -88,7 +88,7 @@ sync across open windows. See the [palette list](desktop/README.md#workspace-and
 **New chat** lists the folders you have worked in: the Workspace, projects
 opened in Claude Code, folders where Codex ran and folders of earlier Bruny
 chats. Pin favorites to keep them at the top. History can filter by project, and
-the voice coordinator can open a chat in a project you name. A paired phone may
+King can open a chat in a project you name, on this or another computer. A paired phone may
 only start a chat in a listed folder, never in an arbitrary path.
 
 <img src="docs/assets/new-chat-projects.png" alt="The New chat dialog with Claude Code selected and a project list: the Workspace, a pinned arachne-lab, the selected dream-game and other recent folders" width="420">
@@ -331,8 +331,9 @@ and account configuration private.
 
 ## Optional voice and connections
 
-You can work entirely through the CLI chats. The floating nose adds an optional
-voice assistant: OpenAI Live supplies the voice connection over API, and the
+You can work entirely through the CLI chats. **King**, the crown at the top, runs Bruny
+for you: type or say what should happen, such as starting a chat on another computer.
+Voice is optional: OpenAI Live supplies the voice connection over API, and the
 coordinator uses your signed-in Codex, Claude Code or Antigravity CLI, as chosen
 under **Settings > Speech**. Voice API usage is billed separately from a CLI
 subscription. With Codex the coordinator uses your Codex model configuration unless you set `MRMAK_COORDINATOR_MODEL` in `.env`.

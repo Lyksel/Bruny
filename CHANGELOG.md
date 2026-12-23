@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Meet **King**, formerly Talk to Bruny, with a crown at the top of Chats. King now starts chats on any of your computers and can do nearly everything you do by hand: History, tabs and groups, computers, accounts, project defaults, cards, files, settings, phone access and windows. Bruny's questions before a start come to you, not to King. Raising chat permissions, approving a phone and entering sign-in codes stay with you.
 - Keep several Claude Code and Codex accounts under **Settings > Accounts** and choose one for every new chat, for a project or as the default, on the phone too. The page shows how much of each limit is used, for Claude Code too without an open chat. Bruny never switches accounts by itself. See [Several accounts](docs/accounts.md).
 - Use the phone while your PC is off: **Settings > Phone** sets Bruny up on a Linux computer that stays on, with its own private address and pairing. See [Mobile access](docs/mobile-access.md#while-your-computer-is-off).
 - Show every chat that runs on a shared computer as a tab on all your devices, whichever one started it, also after a restart. Closing a tab closes it on that device only; the chat keeps running where it is still open, and the last device to close it ends it. **End everywhere** stops it at once. After a start only chats that still run come back; the others wait in History. Settings names chats in projects this computer does not have.
@@ -9,7 +10,7 @@
 - Give the phone app a new look: sections at the bottom within thumb reach, status at a glance, the logo's colors, and an Android icon with shortcuts for New chat and Workspace.
 - Sign in to an account in a browser window of its own that remembers no account, so your usual browser no longer picks the one it is already signed in to. A chat with an account that is not signed in opens that window first.
 - See the usage limits of all accounts on the phone, above the chats and in its Settings.
-- Choose **Codex, Claude Code or Antigravity** for Talk to Bruny, under **Settings > Speech** or in its panel.
+- Choose **Codex, Claude Code or Antigravity** for King, under **Settings > Speech** or in its panel.
 - Fix a dead end after closing a chat whose other computer was not connected: an unexpected error no longer stops the whole service. The chat ends there at the next contact, and History says so until then. Codex and Kimi chats now end there at once, too.
 - Set up local dictation and Read aloud with one button under **Settings > Speech**. Bruny uses a suitable Python from this computer or fetches one for itself, and shows the progress.
 - Start with the chat. **Workspace** opens cards, reports and files in the same window, and **Chat** returns to the conversation with its draft. A second window is optional.
@@ -20,7 +21,7 @@
 - Do less work: an unchanged conversation is no longer sent again every two seconds, events of other chats no longer redraw the open one, long conversations show their newest messages first, and a Workspace nobody opened loads nothing.
 - Run lighter everywhere: Bruny starts faster, typing no longer redraws the window, only screens that changed are saved, and looking up the chats of a shared computer costs it next to nothing. The phone receives the app and its conversations compressed, keeps the app for the next start and asks only for what is new.
 - Rename the app to **Bruny**, with its own logo for both windows, the taskbar, the phone and macOS. Chats, settings and the `.mrmak` folder stay where they are.
-- Give every action in Chats a word next to its icon, all in one bar: New chat, Find, History, the state of your computers, Talk, Workspace, Settings and **Quit**.
+- Give every action in Chats a word next to its icon, all in one bar: New chat, Find, History, the state of your computers, King, Workspace, Settings and **Quit**.
 - Ask three questions in New chat: what it is about, which project, who does the work. The rest stays under **More options**.
 - Open every setting from the Chats window: Computers, Phone, Projects, This chat, All chats, Workspace, MCP, Appearance and Speech. The Options menu inside a chat is gone; right-click a tab for the quick ones.
 - Sort tabs into **projects** (formerly groups) by default. A tab taken out of its project stays out, and Settings turns it off.
