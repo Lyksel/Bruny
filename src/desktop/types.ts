@@ -17,7 +17,33 @@ export interface ChatSession {
   open: boolean; pinned: boolean; updatedAt: string; preview?: string; hasConversation?: boolean; restoreError?: string | null
   handoffSnooze?: { never?: boolean; until?: string } | null
   contextUsage?: ContextUsage
+  /** Set when the agent runs on another computer of the owner. */
+  remote?: { host: string; user: string; root?: string; tmux?: boolean }
+  sync?: { state: string; message?: string | null; at: string; details?: OverlapQuestion }
+  connectionLost?: boolean
 }
+/** A computer the owner has set up, next to this one. */
+export interface Computer { id: string; name: string; host: string; user: string; system?: 'windows' | 'posix' }
+export interface ComputerStatus extends Computer { reachable: boolean; agents: AgentId[]; error?: string | null; /** Chats keep running there while this computer is off. */ continues?: boolean }
+/** How a project's chats start: fixed in Settings, or used there last. */
+export interface ProjectChoice { path?: string; agent?: AgentId; effort?: Effort; bypass?: boolean; place?: string; fixed?: boolean }
+export interface ComputersInfo { computers: ComputerStatus[]; defaultPlace: string; repository?: boolean; choice?: ProjectChoice }
+export interface ComputerTest extends Computer { os: string | null; git: string | null; agents: { id: AgentId; label: string; version: string | null; signedIn?: boolean }[]; tmux: string | null; memory: number | null; free: number | null; cores: number | null }
+/** Both computers changed the same files; `prompt` lets an agent combine them. */
+export interface OverlapQuestion { kind: 'overlap' | 'conflict'; host: string; total: number; files: string[]; prompt: string; elsewhere?: boolean }
+/** Work on the other computer, by project. */
+export interface RemoteProject { path: string; name: string; computer: string; state: string | null; message: string | null; lastAt: string | null; running: boolean; details: OverlapQuestion | null; news: { text: string; at: string } | null }
+export interface RemoteOverview { computers: (Computer & { reachable: boolean | null; running: number })[]; projects: RemoteProject[] }
+/** Answers to those questions, sent with the next try. */
+export interface OpenAnswers { allowParallel?: boolean; commit?: boolean; alwaysCommit?: boolean; combine?: boolean; stale?: boolean; setup?: { exclude: string[] }; location?: 'local' }
+/** What the service asks before it opens or resumes a chat. */
+export type OpenQuestion =
+  | OverlapQuestion
+  | { kind: 'stale'; host: string; lastAt: string | null; running: boolean; message: string }
+  | { kind: 'place'; host: string; message: string }
+  | { kind: 'setup'; host: string; size: number; files: number; complete: boolean; heavy: { path: string; size: number; directory: boolean }[]; nested: string[] }
+  | { kind: 'parallel'; chats: { id: string; name: string; host: string | null; working: boolean }[] }
+  | { kind: 'uncommitted'; host: string; total: number; files: string[]; held: string[] }
 export interface ContextUsage {
   usedTokens: number | null; limitTokens: number | null; source: AgentId
   updatedAt: string | null; reason: 'waiting' | 'compacted' | 'unavailable'
@@ -26,7 +52,7 @@ export interface RecentProject { path: string; name: string; sources: ('workspac
 export interface Handoff { status: 'summarizing' | 'opening' | 'done' | 'failed'; error?: string | null; sessionId?: string | null; file?: string | null; at: string }
 export interface Notice { id: string; sessionId: string; name: string; kind: string; text: string; at: string }
 export interface Operation { id: string; text: string; status: string; result?: string; at: string; images?: string[] }
-export interface Settings { defaultAgent: AgentId; transcribeProvider?: 'local' | 'openai' | 'openrouter' | 'off'; defaultBypass: boolean; defaultEffort?: Effort; terminalFontSize?: number; terminalAppearance?: 'focus' | 'original'; workspaceTheme?: ThemePreference; chatTheme?: ThemePreference; workspaceRoute?: string | null; selectedId?: string | null; coordinatorEffort?: 'medium' | 'high'; voiceName?: string; voiceStyle?: string; handoffAfter?: number; handoffAt?: number; terminalOptionMeta?: boolean; collapsedGroups?: string[]; groupColors?: Record<string, string>; systemEvents?: SystemEventsMode }
+export interface Settings { defaultAgent: AgentId; transcribeProvider?: 'local' | 'openai' | 'openrouter' | 'off'; defaultBypass: boolean; defaultEffort?: Effort; terminalFontSize?: number; terminalAppearance?: 'focus' | 'original'; workspaceTheme?: ThemePreference; chatTheme?: ThemePreference; workspaceRoute?: string | null; selectedId?: string | null; coordinatorEffort?: 'medium' | 'high'; voiceName?: string; voiceStyle?: string; handoffAfter?: number; handoffAt?: number; terminalOptionMeta?: boolean; collapsedGroups?: string[]; groupColors?: Record<string, string>; systemEvents?: SystemEventsMode; computers?: Computer[]; defaultPlace?: string; projects?: Record<string, ProjectChoice>; autoPull?: boolean; autoGroupTabs?: boolean; autoCommitProjects?: string[] }
 export type SystemEventsMode = 'full' | 'compact' | 'hidden'
 export interface VoiceOwner { clientId: string; surface: 'chats' | 'workspace' }
 export interface FileEntry { name: string; path: string; directory: boolean; size: number; modifiedAt: string | null }
@@ -36,12 +62,12 @@ export interface Preview { path: string; name: string; size: number; kind: 'docu
 export interface DesktopState {
   ready: boolean; connected: boolean; error: string | null; repo: string; contentBase: string
   agents: AgentInfo[]; sessions: ChatSession[]; selectedId: string | null; notices: Notice[]
-  settings: Settings; coordinator: string; voice: { configured: boolean; owner: VoiceOwner | null }
+  settings: Settings; remote?: RemoteOverview; coordinator: string; voice: { configured: boolean; owner: VoiceOwner | null }
   operations: Operation[]; preview: Preview | null
   voiceHistory: { id: string; at: string; captions: { role: 'user' | 'assistant'; text: string; start: number; end: number }[] }[]
 }
 export interface ServiceEvent {
   type: string; id?: string; data?: string; sequence?: number; session?: ChatSession; sessions?: ChatSession[]
   selectedId?: string; sessionId?: string; state?: string; error?: string; notice?: Notice
-  operation?: Operation; settings?: Settings; owner?: VoiceOwner | null; window?: string; route?: string; preview?: Preview; handoff?: Handoff
+  operation?: Operation; settings?: Settings; remote?: RemoteOverview; owner?: VoiceOwner | null; window?: string; route?: string; preview?: Preview; handoff?: Handoff
 }

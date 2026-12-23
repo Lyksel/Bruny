@@ -72,7 +72,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    document.title = entity ? `Mr. Mak — ${entity.title}` : 'Mr. Mak — Workspace'
+    document.title = entity ? `Bruny — ${entity.title}` : 'Bruny — Workspace'
   }, [entity])
 
   const goHome = useCallback(() => {
@@ -147,10 +147,10 @@ export default function App() {
       <button
         className="sidebar-reopen"
         onClick={() => setCollapsed(false)}
-        title="Show menu — press Mr. Mak's nose ( [ )"
+        title="Show menu ( [ )"
         aria-label="Show menu"
       >
-        <MakLogo size={38} animated={route.id !== 'my-dream-game'} />
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg><span>Menu</span>
       </button>
 
       <main className="main">

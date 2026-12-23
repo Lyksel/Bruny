@@ -68,7 +68,7 @@ try {
   assert.deepEqual(await page.locator('.tab-menu [role=menuitem]').allTextContents(), ['Rename chat', 'Pin in History', 'Mark as unread', 'Dungeon', 'ThugLife', 'Show working folder', 'Clear terminal scrollback', 'Close tab · keep in History'], 'the tab menu keeps the chat settings and offers groups most recently active first');
   await page.locator('.tab-menu [aria-label="Rose tab color"]').click();
   await page.locator('.chat-tab.has-color').filter({ hasText: 'Animator' }).waitFor();
-  assert.equal(service.sessions.get('g-2').tabColor, '#dba3bb');
+  assert.equal(service.sessions.get('g-2').tabColor, '#ff7fb0');
   await tab('Animator').click({ button: 'right' });
   await page.locator('.tab-menu [role=menuitem]', { hasText: 'Pin in History' }).click();
   await page.locator('.chat-tab').first().filter({ hasText: 'Animator' }).waitFor();
@@ -106,13 +106,13 @@ try {
   assert.deepEqual(await groupNames('Research'), ['Animator']);
   assert.deepEqual(await names(), ['Director', 'Network', 'Combat', 'Animator']);
   await chip('Research').click({ button: 'right' });
-  await page.locator('.tab-menu [aria-label="Sky group color"]').click();
-  await page.waitForFunction(() => document.querySelector('.chat-tab-group[data-chat-group="Research"]')?.style.getPropertyValue('--tab-accent') === '#91b6da');
-  assert.deepEqual((await (await fetch(service.origin + '/api/bootstrap', { headers: { Authorization: `Bearer ${service.token}` } })).json()).settings.groupColors, { Research: '#91b6da' });
+  await page.locator('.tab-menu [aria-label="Sky project color"]').click();
+  await page.waitForFunction(() => document.querySelector('.chat-tab-group[data-chat-group="Research"]')?.style.getPropertyValue('--tab-accent') === '#57b4ff');
+  assert.deepEqual((await (await fetch(service.origin + '/api/bootstrap', { headers: { Authorization: `Bearer ${service.token}` } })).json()).settings.groupColors, { Research: '#57b4ff' });
   await chip('Research').click({ button: 'right' });
-  assert.equal(await page.locator('.tab-menu [aria-label="Sky group color"]').getAttribute('aria-pressed'), 'true');
-  await page.locator('.tab-menu [aria-label="No group color"]').click();
-  await page.waitForFunction(() => document.querySelector('.chat-tab-group[data-chat-group="Research"]')?.style.getPropertyValue('--tab-accent') !== '#91b6da');
+  assert.equal(await page.locator('.tab-menu [aria-label="Sky project color"]').getAttribute('aria-pressed'), 'true');
+  await page.locator('.tab-menu [aria-label="No project color"]').click();
+  await page.waitForFunction(() => document.querySelector('.chat-tab-group[data-chat-group="Research"]')?.style.getPropertyValue('--tab-accent') !== '#57b4ff');
   await chip('Research').click({ button: 'right' });
   await page.locator('.tab-menu [role=menuitem]', { hasText: 'Ungroup 1 tab' }).click();
   await chip('Research').waitFor({ state: 'detached' });
@@ -133,9 +133,9 @@ try {
   // New chat offers the known groups and files the new tab under the chosen one.
   await page.getByRole('button', { name: 'New chat', exact: true }).click();
   await page.locator('.desk-dialog summary', { hasText: /^More options/ }).click();
-  const picker = page.locator('.desk-dialog select[aria-label="Group"]');
-  assert.deepEqual(await picker.locator('option').allTextContents(), ['No group', 'Dungeon', 'ThugLife', 'New group…']);
-  await page.locator('.desk-dialog input[placeholder*="Dream Game"]').fill('Producer');
+  const picker = page.locator('.desk-dialog select[aria-label="Project tabs"]');
+  assert.deepEqual(await picker.locator('option').allTextContents(), ['Automatic · by project', 'No project', 'Dungeon', 'ThugLife', 'New project…']);
+  await page.locator('.new-chat-name').fill('Producer');
   await picker.selectOption('ThugLife');
   await page.getByRole('button', { name: 'Open chat' }).click();
   await page.locator('.chat-tab-group[data-chat-group="ThugLife"] .chat-tab').filter({ hasText: 'Producer' }).waitFor();
@@ -143,15 +143,27 @@ try {
   assert.equal(created.group, 'ThugLife');
   assert.deepEqual(await groupNames('ThugLife'), ['Director', 'Network', 'Animator', 'Producer']);
 
-  // The chat options menu carries the same picker and can clear the group.
-  await page.getByRole('button', { name: 'Chat options' }).click();
-  await page.locator('.chat-options select[aria-label="Group"]').selectOption('');
+  // Settings carries the same picker for the open chat and can clear the project.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.locator('.settings-dialog nav').getByRole('button', { name: 'This chat' }).click();
+  await page.locator('.settings-dialog select[aria-label="Project tabs"]').selectOption('');
+  await page.keyboard.press('Escape'); await page.locator('.settings-dialog').waitFor({ state: 'detached' });
   await page.locator('.chat-tab-group[data-chat-group="ThugLife"] .chat-tab').filter({ hasText: 'Producer' }).waitFor({ state: 'detached' });
   assert.equal(service.sessions.get(created.id).group, null);
 
+  // The plus of a project opens a chat there without a dialog.
+  const before = service.sessions.list().length;
+  await page.getByRole('button', { name: 'New chat in ThugLife', exact: true }).click();
+  await page.locator('.chat-tab-group[data-chat-group="ThugLife"] .chat-tab').nth(3).waitFor();
+  assert.equal(await page.locator('.desk-dialog').count(), 0); assert.equal(service.sessions.list().length, before + 1);
+  const added = service.sessions.list().find(item => item.id === service.sessions.list().map(item => item.createdAt).sort().at(-1)) || [...service.sessions.items.values()].at(-1);
+  assert.equal(added.group, 'ThugLife'); assert.equal(added.cwd, repo);
+  await service.sessions.assign(added.id, null);
+  await page.locator('.chat-tab-group[data-chat-group="ThugLife"] .chat-tab').nth(3).waitFor({ state: 'detached' });
+
   // Right-click a chip to rename the group; a taken name is offered as a merge.
   await chip('ThugLife').click({ button: 'right' });
-  await page.locator('.tab-menu [role=menuitem]', { hasText: 'Rename group' }).click();
+  await page.locator('.tab-menu [role=menuitem]', { hasText: 'Rename project' }).click();
   await page.locator('.tab-menu-rename input').fill('Dungeon');
   assert.equal(await page.locator('.tab-menu-rename button').textContent(), 'Merge');
   await page.locator('.tab-menu-rename input').fill('Studio');
@@ -176,7 +188,7 @@ try {
 
   // Right-click a chip to delete the group: the open tab and the History chat lose it, both chats stay.
   await chip('Dungeon').click({ button: 'right' });
-  await page.locator('.tab-menu [role=menuitem]', { hasText: 'Delete group…' }).click();
+  await page.locator('.tab-menu [role=menuitem]', { hasText: 'Remove project…' }).click();
   assert.match(await page.locator('.tab-menu-confirm p').textContent(), /1 open tab and 1 chat in History/);
   await page.locator('.tab-menu-confirm button.danger').click();
   await chip('Dungeon').waitFor({ state: 'detached' });
@@ -190,7 +202,7 @@ try {
   await page.locator('.history-filters button', { hasText: 'Archive' }).click();
   assert.match(await page.locator('.history-group-bar').textContent(), /Archive · 0 open · 1 in History/);
   assert.deepEqual(await page.locator('.history-item strong').allTextContents(), ['Scout']);
-  await page.locator('.history-group-bar button', { hasText: 'Delete group…' }).click();
+  await page.locator('.history-group-bar button', { hasText: 'Remove project…' }).click();
   await page.locator('.history-group-bar button.danger').click();
   await page.locator('.history-filters button', { hasText: 'Archive' }).waitFor({ state: 'detached' });
   assert.equal(service.sessions.get('g-4').group, null);

@@ -34,7 +34,7 @@ function remember(stateDir, cwd, agent, choice) {
 }
 
 // Chats whose footer change is being applied. Claude Code's cache warning during the
-// switch is answered by Mr. Mak, so the Conversation view does not show it meanwhile.
+// switch is answered by Bruny, so the Conversation view does not show it meanwhile.
 const switching = new Set();
 export const switchingModel = id => switching.has(id);
 

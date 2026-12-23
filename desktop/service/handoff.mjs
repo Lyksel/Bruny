@@ -3,14 +3,14 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { englishTitle } from './titles.mjs';
 
-const MARKER = 'Mr. Mak handoff request';
+const MARKER = 'Bruny handoff request';
 export const HANDOFF_REQUEST = `${MARKER}: this conversation is getting long. Write a handoff for a fresh chat that will continue this work in the same project. Do not change files or run commands. Reply with Markdown only, starting with the heading "# Handoff", covering the goal, current state, decisions and their reasons, files touched, open problems and the exact next steps. Include the paths, commands and IDs a new chat needs; leave out what it can read in the repository.`;
 const WAIT = 15 * 60 * 1000;
 
 // The reply to the latest request, from its "# Handoff" heading. Earlier
 // requests and unrelated answers are never used.
 export function handoffText(messages) {
-  const request = messages.findLastIndex(item => item.role === 'user' && item.text.includes(MARKER));
+  const request = messages.findLastIndex(item => item.role === 'user' && (item.text.includes(MARKER) || item.text.includes('Mr. Mak handoff request')));
   if (request < 0) return null;
   const reply = messages.slice(request + 1).filter(item => item.role === 'assistant' && /^#\s*Handoff\b/im.test(item.text)).pop();
   if (!reply) return null;
@@ -50,11 +50,13 @@ export class Handoffs {
     const file = path.join(folder, fileName(session.name, now));
     await writeFile(file, `${text}\n\n---\nFrom the ${session.agent === 'claude' ? 'Claude Code' : 'Codex'} chat "${session.name}" in ${session.cwd}, ${now.toISOString()}.\n`, 'utf8');
     this.update(id, { status: 'opening', file });
+    // A chat on another computer reads its own copy of the handoff.
+    const source = session.remote ? await this.sessions.remote.upload(session.remote, file) : file;
     const next = await this.sessions.create({
-      agent: session.agent, cwd: session.cwd, bypass: session.bypass, effort: session.effort,
+      agent: session.agent, cwd: session.cwd, ...(session.remote && { remote: session.remote }), bypass: session.bypass, effort: session.effort,
       name: englishTitle(`${session.name.replace(/ · continued$/, '')} · continued`, session.name),
-      initialPrompt: `Continue the work from the previous chat '${session.name.replace(/"/g, "'")}'. First read its handoff: \`${file}\`. Then state the next step in one sentence and continue.`,
-      readDir: folder,
+      initialPrompt: `Continue the work from the previous chat '${session.name.replace(/"/g, "'")}'. First read its handoff: \`${source}\`. Then state the next step in one sentence and continue.`,
+      readDir: session.remote ? undefined : folder,
     });
     this.update(id, { status: 'done', sessionId: next.id });
     this.opened(next.id);

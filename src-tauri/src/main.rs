@@ -19,7 +19,7 @@ mod win_key;
 #[cfg(target_os = "macos")]
 mod mac_key;
 
-// The "recall Mr. Mak" shortcut: a bare Win-key tap on Windows, ⌃⌥⌘Space on macOS.
+// The "recall Bruny" shortcut: a bare Win-key tap on Windows, ⌃⌥⌘Space on macOS.
 #[cfg(windows)]
 type RecallShortcut = win_key::WinKeyShortcut;
 #[cfg(target_os = "macos")]
@@ -156,7 +156,7 @@ fn repo_path(app: &tauri::AppHandle) -> Result<PathBuf, Box<dyn std::error::Erro
                 return Ok(root.to_owned());
             }
         }
-        selected = rfd::FileDialog::new().set_title("Choose your Mr. Mak Workspace repository").pick_folder();
+        selected = rfd::FileDialog::new().set_title("Choose your Bruny repository").pick_folder();
         if selected.is_none() { return Err(Cancelled.into()); }
         if !selected.as_ref().unwrap().join("workspace/workspace.json").is_file() {
             rfd::MessageDialog::new().set_title("Choose the Workspace folder").set_description("Select the repository folder containing workspace/workspace.json.").show();
@@ -200,7 +200,7 @@ fn window_defaults(builder: WebviewWindowBuilder<'_, tauri::Wry, tauri::AppHandl
             true
         })
     };
-    builder.background_color(tauri::webview::Color(12, 13, 16, 255))
+    builder.background_color(tauri::webview::Color(21, 19, 43, 255))
 }
 
 fn make_windows(app: &tauri::AppHandle, workspace: &str, chats: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -221,14 +221,14 @@ fn make_windows(app: &tauri::AppHandle, workspace: &str, chats: &str) -> Result<
         .initialization_script(&auth_script)
         .on_new_window(|url, _| external_links::open_popup(url))
         .disable_drag_drop_handler().visible(false)
-        .title(format!("{} — Workspace", app.config().product_name.as_deref().unwrap_or("Mr. Mak"))).inner_size((width - chat_width - 8.0).max(500.0), (height - 6.0).max(450.0))
+        .title(format!("{} — Workspace", app.config().product_name.as_deref().unwrap_or("Bruny"))).inner_size((width - chat_width - 8.0).max(500.0), (height - 6.0).max(450.0))
         .position(x + chat_width + 6.0, y + 2.0).min_inner_size(500.0, 400.0)
         .build()?;
     let chats_window = window_defaults(WebviewWindowBuilder::new(app, "chats", WebviewUrl::External(chats.parse()?)))
         .initialization_script(&auth_script)
         .on_new_window(|url, _| external_links::open_popup(url))
         .visible(false)
-        .title(format!("{} — Chats", app.config().product_name.as_deref().unwrap_or("Mr. Mak"))).inner_size(chat_width, (height - 6.0).max(450.0))
+        .title(format!("{} — Chats", app.config().product_name.as_deref().unwrap_or("Bruny"))).inner_size(chat_width, (height - 6.0).max(450.0))
         .position(x + 2.0, y + 2.0).min_inner_size(330.0, 420.0)
         .build()?;
     // Native drops expose every original file/folder path. Keep Workspace's
@@ -304,7 +304,7 @@ fn move_to_trash(path: &str) -> Result<(), trash::Error> {
 }
 
 // macOS menu-bar extras are template images that follow the menu bar's look.
-// The icon's light snout becomes the glyph and its dark nostrils become holes;
+// The icon's white letter becomes the glyph; its colored tile and dark face become holes;
 // the 128 px source stays sharp on Retina.
 #[cfg(target_os = "macos")]
 fn menu_bar_icon() -> tauri::Result<tauri::image::Image<'static>> {
@@ -316,7 +316,7 @@ fn menu_bar_icon() -> tauri::Result<tauri::image::Image<'static>> {
 fn template_mask(rgba: &[u8]) -> Vec<u8> {
     rgba.chunks_exact(4).flat_map(|pixel| {
         let luma = (299 * pixel[0] as u32 + 587 * pixel[1] as u32 + 114 * pixel[2] as u32) / 1000;
-        [0, 0, 0, if luma >= 80 { pixel[3] } else { 0 }]
+        [0, 0, 0, if luma >= 200 { pixel[3] } else { 0 }]
     }).collect()
 }
 
@@ -369,7 +369,7 @@ fn guarded_setup(app: &mut tauri::App, setup: impl FnOnce(&mut tauri::App) -> Re
     if !cfg!(target_os = "macos") { return Err(error); }
     let cancelled = error.downcast_ref::<Cancelled>().is_some();
     if !cancelled {
-        rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("Mr. Mak could not start").set_description(error.to_string()).show();
+        rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("Bruny could not start").set_description(error.to_string()).show();
     }
     app.handle().exit(if cancelled { 0 } else { 1 });
     Ok(())
@@ -433,10 +433,12 @@ fn main() {
                             let chats = event["chats"].as_str().unwrap_or("").to_owned();
                             let _ = app_handle.run_on_main_thread(move || {
                                 if let Err(error) = make_windows(&handle, &workspace, &chats) {
-                                    rfd::MessageDialog::new().set_title("Mr. Mak could not open").set_description(error.to_string()).show(); handle.exit(1);
+                                    rfd::MessageDialog::new().set_title("Bruny could not open").set_description(error.to_string()).show(); handle.exit(1);
                                 }
                             });
                         },
+                        // The Quit button in Chats takes the same path as the tray menu.
+                        "window" if event["action"] == "quit" => app_handle.exit(0),
                         "window" => {
                             let label = event["window"].as_str().unwrap_or("");
                             if let Some(window) = app_handle.get_webview_window(label) {
@@ -485,7 +487,7 @@ fn main() {
                     }
                 }
                 if app_handle.get_webview_window("workspace").is_none() {
-                    rfd::MessageDialog::new().set_title("Mr. Mak service did not start").set_description(format!("The local service stopped before opening the windows. See {} for details.", service_log.display())).show();
+                    rfd::MessageDialog::new().set_title("Bruny service did not start").set_description(format!("The local service stopped before opening the windows. See {} for details.", service_log.display())).show();
                     app_handle.exit(1);
                 }
             });
@@ -494,7 +496,7 @@ fn main() {
             let workspace_item = MenuItem::with_id(app, "workspace", "Show Workspace", true, None::<&str>)?;
             let chats_item = MenuItem::with_id(app, "chats", "Show Chats", true, None::<&str>)?;
             let both_item = MenuItem::with_id(app, "both", "Show both windows", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit Mr. Mak and stop terminals", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit Bruny", true, None::<&str>)?;
             let separator = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(app, &[&workspace_item, &chats_item, &both_item, &separator, &quit_item])?;
             #[cfg(any(windows, target_os = "macos"))]
@@ -504,7 +506,7 @@ fn main() {
                 let shortcut = RecallShortcut::start(app.handle(), enabled);
                 let available = shortcut.is_ok();
                 if let Ok(shortcut) = shortcut { app.manage(shortcut); }
-                let item = CheckMenuItem::with_id(app, "win-key", format!("{RECALL_LABEL} shows Mr. Mak"), available, enabled && available, None::<&str>)?;
+                let item = CheckMenuItem::with_id(app, "win-key", format!("{RECALL_LABEL} shows Bruny"), available, enabled && available, None::<&str>)?;
                 menu.insert(&item, 3)?;
                 app.manage(item);
                 publish_shortcut(app.handle(), None, if available { None } else { Some(format!("The system could not register {RECALL_LABEL}.")) });
@@ -513,7 +515,7 @@ fn main() {
             let tray = TrayIconBuilder::new().icon(menu_bar_icon()?).icon_as_template(true);
             #[cfg(not(target_os = "macos"))]
             let tray = TrayIconBuilder::new().icon(app.default_window_icon().unwrap().clone());
-            tray.tooltip("Mr. Mak — your agents, close at hand")
+            tray.tooltip("Bruny — your agents, close at hand")
                 .menu(&menu).show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "workspace" => reveal(app, "workspace"), "chats" => reveal(app, "chats"),
@@ -548,7 +550,7 @@ fn main() {
                 if let Some(job) = app.try_state::<ServiceJob>() { job.0.lock().unwrap().take(); }
             }
         }),
-        Err(error) => { rfd::MessageDialog::new().set_title("Mr. Mak could not start").set_description(error.to_string()).show(); }
+        Err(error) => { rfd::MessageDialog::new().set_title("Bruny could not start").set_description(error.to_string()).show(); }
     }
 }
 
@@ -559,7 +561,7 @@ mod tests {
 
     #[test]
     fn template_mask_keeps_light_shapes_and_cuts_dark_ones() {
-        let pixels = [240, 150, 180, 255, 60, 30, 40, 255, 240, 150, 180, 0];
+        let pixels = [255, 255, 255, 255, 60, 30, 40, 255, 255, 255, 255, 0];
         assert_eq!(template_mask(&pixels), vec![0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]);
     }
 
@@ -569,8 +571,8 @@ mod tests {
         let icon = super::menu_bar_icon().unwrap();
         assert_eq!((icon.width(), icon.height()), (128, 128));
         let alpha: Vec<u8> = icon.rgba().chunks_exact(4).map(|pixel| pixel[3]).collect();
-        // Opaque between the nostrils, cut out inside the left nostril.
-        assert_eq!((alpha[64 * 128 + 64], alpha[64 * 128 + 44]), (255, 0));
+        // Opaque between the eyes, cut out inside the left eye and on the tile.
+        assert_eq!((alpha[71 * 128 + 69], alpha[71 * 128 + 58], alpha[20 * 128 + 90]), (255, 0, 0));
     }
 
     #[test]

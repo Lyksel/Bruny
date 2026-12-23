@@ -2,7 +2,8 @@ import { open, readdir, readFile, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { imageReferences } from './conversation-media.mjs';
-import { claudeTranscript } from './native-events.mjs';
+import { claudeChatFile } from './native-events.mjs';
+import { localPath, rolloutCopies } from './remote.mjs';
 import { codexSegments } from './codex-history.mjs';
 import { antigravityFullTranscript } from './antigravity.mjs';
 import { readOpencodeSession } from './opencode-history.mjs';
@@ -37,7 +38,7 @@ export function transcriptActivity(records, agent) {
 
 const textParts = content => typeof content === 'string' ? content : Array.isArray(content) ? content.filter(part => ['text', 'input_text', 'output_text'].includes(part?.type)).map(part => part.text || '').join('\n') : '';
 
-// Claude Code records a bracketed paste, which is how Mr. Mak delivers phone and
+// Claude Code records a bracketed paste, which is how Bruny delivers phone and
 // Conversation messages, inside matching <pasted_content id="…"> tags. Show the
 // text the user wrote; an unmatched tag is left as written.
 export function unwrapPastes(text) {
@@ -307,9 +308,9 @@ export class ConversationTranscripts {
   async read(session) {
     if (session.agent === 'opencode' && session.nativeId) return this.readOpencode(session);
     if (!['codex', 'claude', 'antigravity'].includes(session.agent) || !session.nativeId) return { supported: false, messages: [] };
-    const files = session.agent === 'claude' ? [await claudeTranscript(session.cwd, session.nativeId)]
+    const files = session.agent === 'claude' ? [await claudeChatFile(session)]
       : session.agent === 'antigravity' ? [await antigravityFullTranscript(session.nativeId)]
-      : await codexSegments(session.nativeId);
+      : session.remote ? rolloutCopies(session) : await codexSegments(session.nativeId);
     if (!files.length) return { supported: false, messages: [] };
     try {
       const info = await stat(files.at(-1));
@@ -321,7 +322,7 @@ export class ConversationTranscripts {
         const messages = transcriptMessages(records, session.agent, Infinity);
         // Prompts the user sent; it measures how long a conversation has become.
         const userMessages = messages.filter(item => item.role === 'user').length;
-        const value = { supported: true, messages: messages.slice(-100), userMessages, activity: transcriptActivity(records, session.agent), files: fileActivity(records, session.agent, session.cwd), model: transcriptModel(records, session.agent), truncated };
+        const value = { supported: true, messages: messages.slice(-100), userMessages, activity: transcriptActivity(records, session.agent), files: fileActivity(records, session.agent, session.cwd, file => localPath(session, file)), model: transcriptModel(records, session.agent), truncated };
         const claude = session.agent === 'claude';
         cached = { key, value, stops: claude ? taskStops(records) : new Map(), commands: claude ? backgroundCommands(records) : [] };
         this.cache.set(session.id, cached);

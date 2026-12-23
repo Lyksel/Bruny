@@ -7,7 +7,7 @@ import headless from '@xterm/headless';
 import { TerminalSnapshotAddon } from './terminal-snapshot.mjs';
 import { terminalCommand, childEnvironment, nativeConversationId, codexSupportsNoDaemon } from './agents.mjs';
 import { expandHome, readJson, readJsonFile, saveJson, sleep } from './util.mjs';
-import { claudeTranscript, codexTranscript, tailNativeFile } from './native-events.mjs';
+import { claudeChatFile, codexTranscript, tailNativeFile } from './native-events.mjs';
 import { findCodexChat, newerCodexRollout } from './codex-history.mjs';
 import { englishTitle, groupLabel, restoredTitle } from './titles.mjs';
 import { defaultWorkerEffort, workerEfforts } from './effort.mjs';
@@ -29,8 +29,8 @@ async function workingFolder(value) {
   return process.platform === 'win32' ? folder : realpath(folder).catch(() => folder);
 }
 const publicSession = session => {
-  const { id, name, agent, cwd, bypass, effort, model, status, createdAt, lastOutputAt, lastInputAt, exitCode, nativeId, attention, activity, unread, completionVersion, lastCompletedId, cols, rows, open, pinned, tabOrder, tabColor, group, updatedAt, preview, hasConversation, restoreError, handoffSnooze } = session;
-  return { id, name, agent, cwd, bypass, effort, model, status, createdAt, lastOutputAt, lastInputAt, exitCode, nativeId, attention, activity, unread, completionVersion, lastCompletedId, cols, rows, open, pinned, tabOrder, tabColor, group, updatedAt, preview, hasConversation, restoreError, handoffSnooze: handoffSnooze || null, contextUsage: session.contextUsage };
+  const { id, name, agent, cwd, bypass, effort, model, status, createdAt, lastOutputAt, lastInputAt, exitCode, nativeId, attention, activity, unread, completionVersion, lastCompletedId, cols, rows, open, pinned, tabOrder, tabColor, group, updatedAt, preview, hasConversation, restoreError, handoffSnooze, remote, sync, connectionLost } = session;
+  return { id, name, agent, cwd, bypass, effort, model, status, createdAt, lastOutputAt, lastInputAt, exitCode, nativeId, attention, activity, unread, completionVersion, lastCompletedId, cols, rows, open, pinned, tabOrder, tabColor, group, updatedAt, preview, hasConversation, restoreError, handoffSnooze: handoffSnooze || null, remote, sync, connectionLost, contextUsage: session.contextUsage };
 };
 
 // Grouped tabs sit together at the position of their earliest open member; a tab
@@ -67,7 +67,7 @@ export class Sessions extends EventEmitter {
     await mkdir(this.stateDir, { recursive: true });
     const saved = await this.loadList();
     for (const [index, metadata] of saved.entries()) {
-      const item = this.make({ ...metadata, name: restoredTitle(metadata.name, index), open: metadata.open ?? metadata.agent !== 'kimi', pinned: !!metadata.pinned, updatedAt: metadata.updatedAt || metadata.lastInputAt || metadata.createdAt, hasConversation: metadata.hasConversation ?? (metadata.agent === 'codex' && !!metadata.nativeId), status: 'stopped', activity: 'idle', attention: !!metadata.unread });
+      const item = this.make({ ...metadata, name: restoredTitle(metadata.name, index), open: metadata.open ?? metadata.agent !== 'kimi', pinned: !!metadata.pinned, updatedAt: metadata.updatedAt || metadata.lastInputAt || metadata.createdAt, hasConversation: metadata.hasConversation ?? (metadata.agent === 'codex' && !!metadata.nativeId), status: 'stopped', activity: 'idle', attention: !!metadata.unread, sync: metadata.sync?.state === 'syncing' ? undefined : metadata.sync });
       this.items.set(item.id, item);
       if (item.open) await this.hydrate(item);
     }
@@ -77,7 +77,8 @@ export class Sessions extends EventEmitter {
   }
 
   make(metadata) {
-    return { activity: 'idle', unread: false, completionVersion: 0, tabOrder: this.items.size, tabColor: null, group: null, ...metadata, contextUsage: unknownContext(metadata.agent), effort: ['codex', 'claude', 'antigravity'].includes(metadata.agent) ? metadata.effort || defaultWorkerEffort : undefined, terminal: null, serializer: null, process: null, sequence: 0, pendingOutput: '', outputTimer: null };
+    const mirrorDir = metadata.remote ? path.join(this.stateDir, 'remote', metadata.id) : undefined;
+    return { mirrorDir, activity: 'idle', unread: false, completionVersion: 0, tabOrder: this.items.size, tabColor: null, group: null, ...metadata, contextUsage: unknownContext(metadata.agent), effort: ['codex', 'claude', 'antigravity'].includes(metadata.agent) ? metadata.effort || defaultWorkerEffort : undefined, terminal: null, serializer: null, process: null, sequence: 0, pendingOutput: '', outputTimer: null };
   }
 
   async hydrate(session) {
@@ -121,10 +122,11 @@ export class Sessions extends EventEmitter {
   }
 
   async create(options) {
-    if (this.closed) throw new Error('Mr. Mak is shutting down');
+    if (this.closed) throw new Error('Bruny is shutting down');
     if (this.active().length >= 80) throw new Error('Close a tab before opening another (80 open tab limit). Closed chats remain in History.');
     const agent = String(options.agent || 'codex');
     nativeConversationId(options.resumeId);
+    if (options.remote && (agent === 'shell' || options.resumeId)) throw new Error('Only a new agent chat can run on another computer.');
     if (options.effort && !workerEfforts.includes(options.effort)) throw new Error('Reasoning effort must be medium, high, xhigh or max.');
     const cwd = await workingFolder(options.cwd || this.repo);
     if (!(await stat(cwd)).isDirectory()) throw new Error('Working folder must be a directory');
@@ -135,8 +137,11 @@ export class Sessions extends EventEmitter {
       id: randomUUID(), agent, name: englishTitle(options.name, `Conversation ${this.items.size + 1}`),
       tabOrder: Math.max(-1, ...this.list().map(item => item.tabOrder)) + 1,
       cwd, bypass: options.bypass === true, createdAt: now, lastInputAt: null, lastOutputAt: null,
-      effort: options.effort || remembered.effort, model: remembered.model, group: groupLabel(options.group),
+      effort: options.effort || remembered.effort, model: remembered.model,
+      // Without a choice the tab joins its project; null keeps it outside any group.
+      group: options.group === undefined && this.autoGroup?.() ? this.projectGroup(cwd) : groupLabel(options.group),
       status: 'starting', nativeId: options.resumeId || (agent === 'claude' ? randomUUID() : null),
+      remote: options.remote ? { ...options.remote } : undefined, sync: options.sync,
       open: true, pinned: false, updatedAt: now, preview: '', hasConversation: !!options.resumeId || !!options.initialPrompt, restoreError: null,
       attention: false, cols: Math.min(500, Math.max(20, options.cols || 90)), rows: Math.min(200, Math.max(5, options.rows || 32)),
     });
@@ -181,7 +186,9 @@ export class Sessions extends EventEmitter {
     session.contextUsage = unknownContext(session.agent);
     let env = childEnvironment(this.repo);
     let opencodeMajor;
-    if (session.agent === 'opencode') {
+    // What a chat elsewhere needs is looked up there, not on this computer.
+    if (session.remote) await this.remote.prepare(session);
+    if (session.agent === 'opencode' && !session.remote) {
       opencodeMajor = await opencodeVersion(env);
       // v2 explicitly accepts a new ID through --session. Assign it before
       // launch, so even a very early close retains an exact resume target.
@@ -192,11 +199,13 @@ export class Sessions extends EventEmitter {
     if (this.closed || !session.open) throw new Error('The chat was closed before its terminal started.');
     if (session.agent === 'antigravity' && resumeId && !validAntigravityId(resumeId)) throw new Error('Use the Antigravity conversation UUID from its /resume picker.');
     const antigravityLog = session.agent === 'antigravity' ? await prepareAntigravityLog(this.stateDir, session.id) : undefined;
-    const noDaemon = session.agent === 'codex' && await codexSupportsNoDaemon(env);
+    const noDaemon = session.agent === 'codex' && !session.remote && await codexSupportsNoDaemon(env);
     if (this.closed || !session.open) throw new Error('The chat was closed before its terminal started.');
-    const settings = session.agent === 'claude' ? await statusSettings(this.stateDir, session, env).catch(() => null) : undefined;
+    const settings = session.agent === 'claude' && !session.remote ? await statusSettings(this.stateDir, session, env).catch(() => null) : undefined;
     if (this.closed || !session.open) throw new Error('The chat was closed before its terminal started.');
-    const command = terminalCommand(session.agent, { bypass: session.bypass, resumeId, nativeId: session.nativeId, effort: session.effort, model: session.agent === 'claude' ? session.model : undefined, settings, opencodeMajor, antigravityLog, noDaemon, ...first });
+    if (session.remote && session.agent === 'codex') session.mirrorSizes = Object.fromEntries(await Promise.all(this.remote.rollouts(session).map(async file => [file, (await stat(file)).size])));
+    if (session.remote && session.agent === 'claude') session.mirrorOffset = (await stat(await claudeChatFile(session)).catch(() => null))?.size || 0;
+    const command = session.remote ? this.remote.command(session, first) : terminalCommand(session.agent, { bypass: session.bypass, resumeId, nativeId: session.nativeId, effort: session.effort, model: session.agent === 'claude' ? session.model : undefined, settings, opencodeMajor, antigravityLog, noDaemon, ...first });
     if (session.agent === 'codex') env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE = `mrmak_chat_${session.id}`;
     if (session.terminal) this.resetTerminal(session);
     const proc = pty.spawn(command.file, command.args, ptyOptions({ cwd: session.cwd, env, cols: session.cols, rows: session.rows }));
@@ -206,8 +215,11 @@ export class Sessions extends EventEmitter {
     // a visible renderer. The UI suppresses its duplicate protocol replies.
     session.deviceReplies = session.terminal.onData(data => { if (session.process) session.process.write(data); });
     session.status = 'running';
-    session.activity = 'idle';
+    // Claude may be in the middle of a turn on the other computer while this one joins it.
+    session.activity = session.remote && session.workingThere ? 'working' : 'idle';
+    session.workingThere = false;
     session.restoreError = null;
+    session.connectionLost = undefined;
     session.exitCode = null;
     session.startedAt = Date.now();
     proc.onData(data => {
@@ -235,6 +247,13 @@ export class Sessions extends EventEmitter {
       session.status = 'exited';
       session.activity = 'idle';
       session.exitCode = exitCode;
+      if (session.remote) {
+        // ssh reports a lost or refused connection as 255. Claude may still be running there.
+        if (exitCode === 255 && session.open && !session.stopping) { session.connectionLost = true; session.restoreError = session.remote.tmux ? `The connection to ${session.remote.host} ended. The agent keeps working there; Bruny reconnects by itself.` : `The connection to ${session.remote.host} ended. Reconnect to continue this conversation.`; }
+        const mirror = this.remote.mirrors.get(session.id);
+        setTimeout(() => mirror?.end(), 2500).unref();
+        if (!session.connectionLost) this.emit('turn-ended', session);
+      }
       this.changed(session);
       this.emit('notice', { id: randomUUID(), sessionId: session.id, name: session.name, kind: 'exit', text: `${session.name} exited (${exitCode}).`, at: new Date().toISOString() });
       if (session.agent === 'antigravity') this.recoverNative(session).catch(() => {});
@@ -243,7 +262,7 @@ export class Sessions extends EventEmitter {
         if (match) { session.nativeId = match[1]; this.changed(session); }
       }).catch(() => {});
       if (session.agent === 'opencode') readOpencodeState(this.stateDir, session.id).then(state => {
-        if (state?.launchId === env.MRMAK_OPENCODE_LAUNCH_ID) {
+        if (state?.launchId === (session.remote ? session.id : env.MRMAK_OPENCODE_LAUNCH_ID)) {
           this.bindNative(session, { id: state.nativeId });
           if (state.completion && session.nativeId === state.nativeId) this.nativeEvent(session, { kind: 'turn-completed', id: state.completion });
         }
@@ -256,14 +275,14 @@ export class Sessions extends EventEmitter {
       const stopLog = watchAntigravity(this.stateDir, session.id, id => {
         if (session.process === proc) this.bindAntigravity(session, id);
       });
-      const stopContext = watchAntigravityContext(() => session.nativeId, usage => {
+      const stopContext = session.remote ? () => {} : watchAntigravityContext(() => session.nativeId, usage => {
         if (session.process === proc) this.nativeEvent(session, { kind: 'context-usage', usage });
       });
       session.stopNativeWatch = () => {
         stopLog(); stopContext(); session.stopTranscriptWatch?.(); session.stopTranscriptWatch = null;
       };
     }
-    if (session.agent === 'opencode') session.stopNativeWatch = watchOpencode(this.stateDir, session, env.MRMAK_OPENCODE_LAUNCH_ID, state => {
+    if (session.agent === 'opencode') session.stopNativeWatch = watchOpencode(this.stateDir, session, session.remote ? session.id : env.MRMAK_OPENCODE_LAUNCH_ID, state => {
       this.bindNative(session, { id: state.nativeId });
       if (session.nativeId !== state.nativeId) return;
       if (state.contextUsage) this.nativeEvent(session, { kind: 'context-usage', usage: state.contextUsage });
@@ -272,15 +291,17 @@ export class Sessions extends EventEmitter {
       else if (state.activity === 'waiting') this.nativeEvent(session, { kind: 'attention' });
       else if (state.activity === 'idle' && session.activity !== 'idle') this.nativeEvent(session, { kind: 'turn-interrupted' });
     });
-    if (nativeWatch) this.watchNative(session, nativeWatch.file, nativeWatch.offset);
-    else if (session.agent === 'claude' && session.nativeId) claudeTranscript(session.cwd, session.nativeId).then(file => {
+    if (session.remote && session.agent !== 'claude') this.remote.mirror(session);
+    else if (session.remote) { this.remote.mirror(session); claudeChatFile(session).then(file => { if (session.process === proc) this.watchNative(session, file, session.mirrorOffset); }).catch(() => {}); }
+    else if (nativeWatch) this.watchNative(session, nativeWatch.file, nativeWatch.offset);
+    else if (session.agent === 'claude' && session.nativeId) claudeChatFile(session).then(file => {
       if (session.process === proc) this.watchNative(session, file);
     }).catch(() => {});
     else if (session.agent === 'antigravity' && session.nativeId) this.watchAntigravityTranscript(session, session.nativeId, proc);
   }
 
   beginDiscovery(session) {
-    if (session.discovering || session.nativeId || session.agent !== 'codex') return;
+    if (session.discovering || session.nativeId || session.agent !== 'codex' || session.remote) return;
     session.discovering = true;
     this.discoverNative(session).catch(() => {}).finally(() => { session.discovering = false; });
   }
@@ -298,7 +319,7 @@ export class Sessions extends EventEmitter {
     session.contextUsage = unknownContext(session.agent);
     this.changed(session);
     const stopTail = tailNativeFile(file, session.agent, event => this.nativeEvent(session, event), offset);
-    if (session.agent !== 'codex') { session.stopNativeWatch = stopTail; return; }
+    if (session.agent !== 'codex' || session.remote) { session.stopNativeWatch = stopTail; return; }
     // A Codex rewind continues the thread in a new rollout, and /new starts another
     // thread in the same terminal: follow the newest one this terminal owns.
     let checking = false;
@@ -319,6 +340,15 @@ export class Sessions extends EventEmitter {
     session.stopNativeWatch = stop;
   }
 
+  // A Codex chat elsewhere: its copied file names the conversation, also after /new or a rewind.
+  followRemoteCodex(session, id, file) {
+    if (!session.process || [...this.items.values()].some(item => item !== session && item.nativeId === id)) return;
+    const again = session.nativeId === id && !!session.mirrorSizes?.[file];
+    if (session.nativeId !== id) { session.nativeId = id; session.restoreError = null; }
+    session.hasConversation = true; this.changed(session);
+    // What was already here when the terminal opened is old news.
+    this.watchNative(session, file, again ? session.mirrorSizes[file] : 0);
+  }
   nativeEvent(session, event) {
     if (event.kind === 'context-usage') {
       session.contextUsage = event.usage;
@@ -341,6 +371,7 @@ export class Sessions extends EventEmitter {
     } else return;
     session.hasConversation = true; session.updatedAt = new Date().toISOString();
     this.changed(session);
+    if (event.kind === 'turn-completed' || event.kind === 'turn-interrupted') this.emit('turn-ended', session);
     if (event.text) this.emit('notice', { id: randomUUID(), sessionId: session.id, name: session.name, kind: event.kind, text: `${session.name}: ${event.text}`, at: new Date().toISOString() });
   }
 
@@ -375,7 +406,7 @@ export class Sessions extends EventEmitter {
       if (state) this.bindNative(session, { id: state.nativeId });
       return;
     }
-    if (session.agent !== 'codex' || session.nativeId) return;
+    if (session.agent !== 'codex' || session.nativeId || session.remote) return;
     this.bindNative(session, await findCodexChat(session, { full: true }));
   }
 
@@ -388,6 +419,7 @@ export class Sessions extends EventEmitter {
   }
 
   watchAntigravityTranscript(session, id, proc) {
+    if (session.remote) return; // It stays on the other computer.
     antigravityTranscript(id).then(file => {
       if (session.process === proc && session.nativeId === id) this.watchNative(session, file);
     }).catch(() => {});
@@ -429,9 +461,9 @@ export class Sessions extends EventEmitter {
   input(id, data, { coordinator = false, submit = false } = {}) {
     const session = this.get(id);
     if (!session.process) throw new Error('This terminal is stopped. Resume it before sending a message.');
-    if (coordinator && session.agent === 'shell') throw new Error('Mr. Mak can send messages to agent chats; type shell commands directly in the local shell.');
+    if (coordinator && session.agent === 'shell') throw new Error('Bruny can send messages to agent chats; type shell commands directly in the local shell.');
     if (typeof data !== 'string' || data.length > 64000) throw new Error('Message is too large');
-    if (coordinator && Date.now() - Date.parse(session.lastInputAt || 0) < 2500) throw new Error('You are typing in this chat. Wait a moment before sending through Mr. Mak.');
+    if (coordinator && Date.now() - Date.parse(session.lastInputAt || 0) < 2500) throw new Error('You are typing in this chat. Wait a moment before sending through Bruny.');
     // Enter can submit /compact, /clear, /new or /resume in a native CLI. Drop
     // the previous snapshot until fresh telemetry arrives; do not parse the TUI
     // input editor or assume that submitted text was accepted as a command.
@@ -475,7 +507,7 @@ export class Sessions extends EventEmitter {
     if (tries > 1) setTimeout(() => void this.resubmit(session, target, typedAt, tries - 1).catch(() => {}), 1500);
   }
 
-  // Keys Mr. Mak presses on the user's behalf, such as menu navigation. They are
+  // Keys Bruny presses on the user's behalf, such as menu navigation. They are
   // not manual typing, so a message sent right after them is not held back.
   keys(id, data) {
     const session = this.get(id);
@@ -519,6 +551,35 @@ export class Sessions extends EventEmitter {
     const session = this.get(id); session.tabColor = value?.toLowerCase() || null; this.changed(session);
     return publicSession(session);
   }
+  // Every known group name with the folders that use it.
+  groupFolders() {
+    const reserved = new Map();
+    // Current groups take precedence over names remembered by the project toggle.
+    for (const field of ['group', 'projectGroup']) for (const item of this.items.values()) {
+      const name = item[field];
+      if (!name) continue;
+      if (!reserved.has(name)) reserved.set(name, new Set());
+      reserved.get(name).add(projectKey(item.cwd));
+    }
+    return reserved;
+  }
+  // The group of a folder's tabs: the one only this folder uses, or a free name.
+  projectGroup(cwd, reserved = this.groupFolders()) {
+    const key = projectKey(cwd);
+    const existing = [...reserved].find(([, folders]) => folders.size === 1 && folders.has(key));
+    if (existing) return existing[0];
+    let base = cwd.split(/[\\/]/).filter(Boolean).at(-1)?.slice(0, 50) || 'Project';
+    try { base = groupLabel(base) || 'Project'; } catch { base = 'Project'; }
+    if (Object.hasOwn(Object.prototype, base)) base += ' project';
+    let name = base, suffix = 2;
+    while (reserved.has(name)) name = `${base} (${suffix++})`;
+    return name;
+  }
+  // Puts open tabs without a group into their project's group. Chosen groups stay.
+  async groupLooseTabs() {
+    for (const { id } of this.active()) { const item = this.items.get(id); if (!item.group) { item.group = this.projectGroup(item.cwd); delete item.projectGroup; this.changed(item); } }
+    await this.persist();
+  }
   // Convert project-based ordering into ordinary named groups. The same action
   // is used for the old settings migration and the header's project shortcut.
   async groupByProject(projectOrder = []) {
@@ -529,23 +590,9 @@ export class Sessions extends EventEmitter {
       if (!projects.has(key)) projects.set(key, []);
       projects.get(key).push(item);
     }
-    const reserved = new Map();
-    // Current groups take precedence over names remembered by the project toggle.
-    for (const field of ['group', 'projectGroup']) for (const item of this.items.values()) {
-      const name = item[field];
-      if (!name) continue;
-      if (!reserved.has(name)) reserved.set(name, new Set());
-      reserved.get(name).add(projectKey(item.cwd));
-    }
-    const names = new Map();
+    const reserved = this.groupFolders(), names = new Map();
     for (const [key, members] of projects) {
-      const existing = [...reserved].find(([, folders]) => folders.size === 1 && folders.has(key));
-      if (existing) { names.set(key, existing[0]); continue; }
-      let base = members[0].cwd.split(/[\\/]/).filter(Boolean).at(-1)?.slice(0, 50) || 'Project';
-      try { base = groupLabel(base) || 'Project'; } catch { base = 'Project'; }
-      if (Object.hasOwn(Object.prototype, base)) base += ' project';
-      let name = base, suffix = 2;
-      while (reserved.has(name)) name = `${base} (${suffix++})`;
+      const name = this.projectGroup(members[0].cwd, reserved);
       reserved.set(name, new Set([key])); names.set(key, name);
     }
     const rank = new Map();
@@ -687,13 +734,15 @@ export class Sessions extends EventEmitter {
     return publicSession(session);
   }
   async nativeBoundary(session, resumeId) {
-    const file = !resumeId ? null : session.agent === 'codex' ? await codexTranscript(resumeId) : session.agent === 'claude' ? await claudeTranscript(session.cwd, resumeId) : session.agent === 'antigravity' ? await antigravityTranscript(resumeId) : null;
+    const file = !resumeId || session.remote && session.agent !== 'claude' ? null : session.agent === 'codex' ? await codexTranscript(resumeId) : session.agent === 'claude' ? await claudeChatFile(session, resumeId) : session.agent === 'antigravity' ? await antigravityTranscript(resumeId) : null;
     return file ? { file, offset: (await stat(file).catch(() => null))?.size || 0 } : null;
   }
   stop(id) { const session = this.get(id); this.requestStop(session); return { stopped: !!session.process }; }
   requestStop(session) {
     const proc = session.process;
     if (!proc) return;
+    // Ending the connection alone would leave Claude running on the other computer.
+    if (session.remote) setTimeout(() => { if (session.process === proc) proc.onExit(() => void this.remote.end(session)); }, 3400).unref();
     if (!['opencode', 'antigravity', 'claude'].includes(session.agent)) { proc.kill(); return; }
     // Let OpenCode flush and close its SQLite store before ConPTY is destroyed,
     // and let Claude leave its fullscreen renderer the way it expects: a killed
@@ -707,7 +756,7 @@ export class Sessions extends EventEmitter {
   }
   async resume(id, nativeId) {
     nativeConversationId(nativeId);
-    if (this.closed) throw new Error('Mr. Mak is shutting down');
+    if (this.closed) throw new Error('Bruny is shutting down');
     const session = this.get(id);
     if (session.stopping) await session.stopping;
     if (session.process) return publicSession(session);
@@ -716,8 +765,9 @@ export class Sessions extends EventEmitter {
     if (!nativeId) await this.recoverNative(session);
     let resumeId = nativeId || session.nativeId;
     // A terminal closed before its first prompt may have no native conversation yet.
-    if (session.agent === 'claude' && resumeId && !nativeId && !(await stat(await claudeTranscript(session.cwd, resumeId)).catch(() => null))) resumeId = null;
-    if (session.agent !== 'shell' && !resumeId && session.hasConversation) {
+    if (session.agent === 'claude' && !session.remote && resumeId && !nativeId && !(await stat(await claudeChatFile(session, resumeId)).catch(() => null))) resumeId = null;
+    // On another computer, the start script looks for it there.
+    if (session.agent !== 'shell' && !session.remote && !resumeId && session.hasConversation) {
       throw new Error('The native conversation could not be located. Your last screen is retained; use New chat → Resume to connect its CLI ID.');
     }
     if (resumeId) session.nativeId = resumeId;
@@ -725,10 +775,12 @@ export class Sessions extends EventEmitter {
     // submitted task must be observed, while historic answers stay acknowledged.
     const nativeWatch = await this.nativeBoundary(session, resumeId);
     if (session.process) return publicSession(session);
+    if (!session.open && !session.group && this.autoGroup?.()) session.group = this.projectGroup(session.cwd);
     session.open = true; session.updatedAt = new Date().toISOString();
     if (session.launching) await session.launching;
     else {
-      session.launching = this.launch(session, resumeId, nativeWatch);
+      // A chat elsewhere first exchanges commits; a failed exchange is shown, not fatal.
+      session.launching = (session.remote ? this.remote.syncSession(session, { opening: true }) : Promise.resolve()).then(() => this.launch(session, resumeId, nativeWatch));
       try { await session.launching; } finally { session.launching = null; }
     }
     await this.persist();
@@ -747,6 +799,8 @@ export class Sessions extends EventEmitter {
         try { this.requestStop(session); } catch (error) { clearTimeout(timeout); subscription.dispose(); reject(error); }
       }).finally(() => { session.stopping = null; });
     }
+    // Its connection is already gone, but Claude may still be running there.
+    else if (session.remote && !session.process && this.remote.running(session)) void this.remote.end(session);
     this.changed(session);
     if (session.stopping) await session.stopping;
     await this.persist();
@@ -803,8 +857,9 @@ export class Sessions extends EventEmitter {
   async close() {
     this.closed = true; clearInterval(this.timer);
     // Preserve the open-tab flags on app quit while giving OpenCode time to
-    // close the database used by the next launch.
-    await Promise.all([...this.items.values()].filter(s => ['opencode', 'antigravity', 'claude'].includes(s.agent) && s.process).map(session => new Promise(resolve => {
+    // close the database used by the next launch. A chat on the other computer
+    // keeps working there: only its connection closes, further below.
+    await Promise.all([...this.items.values()].filter(s => ['opencode', 'antigravity', 'claude'].includes(s.agent) && s.process && !s.remote?.tmux).map(session => new Promise(resolve => {
       const proc = session.process;
       const timer = setTimeout(() => { subscription.dispose(); resolve(); }, 5000);
       const subscription = proc.onExit(() => { clearTimeout(timer); subscription.dispose(); resolve(); });

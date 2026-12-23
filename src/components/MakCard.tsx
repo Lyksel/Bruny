@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { WorkspaceEntity } from '../types'
 import { entityHash } from '../lib/route'
 import { cardCover, cardIcon, cardImageUrl, cardPhase, cardProgress } from '../lib/card-meta'
-import { categoryIcon } from '../lib/categories'
+import { categoryIcon, categoryStyle } from '../lib/categories'
 import { contentUrl } from '../desktop/client'
 import { EntityStatusButton } from './EntityControls'
 
@@ -23,7 +23,7 @@ export default function MakCard({ entity }: { entity: WorkspaceEntity }) {
   const phase = cardPhase(entity)
   const progress = cardProgress(entity)
   return (
-    <div className={`entity-card-wrap${showCover ? ' has-cover' : ''}`} data-card={entity.id}>
+    <div style={categoryStyle(entity.category)} className={`entity-card-wrap${showCover ? ' has-cover' : ''}`} data-card={entity.id}>
     <a
       href={entityHash(entity.id)}
       className={`mak-card entity-card${entity.pinned ? ' pinned' : ''}`}

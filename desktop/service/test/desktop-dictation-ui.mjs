@@ -75,8 +75,17 @@ try {
   await expect(page.getByRole('button', { name: 'Dictate a message', exact: true })).toBeEnabled();
   assert.equal(writes.filter(text => text === '\x1b[200~Please review this draft.\x1b[201~').length, 3);
   assert.ok(!writes.includes('\r'));
-  await page.getByRole('button', { name: 'Mobile access', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Phone settings', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.locator('.settings-dialog nav').getByRole('button', { name: 'Phone' }).click();
+  await expect(page.getByRole('heading', { name: 'Phone', exact: true })).toBeVisible();
+  // The window opens from the header, but belongs to the whole Chats window.
+  const before = page.viewportSize();
+  for (const size of [{ width: 389, height: 846 }, { width: 520, height: 600 }, { width: 1000, height: 760 }]) {
+    await page.setViewportSize(size);
+    const box = await page.getByRole('dialog', { name: 'Settings' }).boundingBox();
+    assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height, `Phone settings fit ${size.width}x${size.height}: ${JSON.stringify(box)}`);
+  }
+  if (before) await page.setViewportSize(before);
+  await page.locator('.settings-dialog nav').getByRole('button', { name: 'Speech' }).click();
   const provider = page.getByRole('combobox', { name: 'Dictation provider' });
   await provider.selectOption('openai'); await expect(provider).toHaveValue('openai');
   await provider.selectOption('local'); await expect(provider).toHaveValue('local');

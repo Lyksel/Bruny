@@ -93,39 +93,39 @@
       "folder": "2026-09-15_arachne-character",
       "steps": [
         {
-          "name": "Version 1 \u00b7 Creature concepts",
+          "name": "Version 1 · Creature concepts",
           "path": "report.html"
         },
         {
-          "name": "Version 2 \u00b7 A stronger premise",
+          "name": "Version 2 · A stronger premise",
           "path": "report_v2.html"
         },
         {
-          "name": "Version 3 \u00b7 Four directions",
+          "name": "Version 3 · Four directions",
           "path": "report_v3.html"
         },
         {
-          "name": "Version 4 \u00b7 Targeted refinement",
+          "name": "Version 4 · Targeted refinement",
           "path": "report_v4.html"
         },
         {
-          "name": "Version 5 \u00b7 Arachne exploration",
+          "name": "Version 5 · Arachne exploration",
           "path": "report_v5.html"
         },
         {
-          "name": "Version 6 \u00b7 Style refinement",
+          "name": "Version 6 · Style refinement",
           "path": "report_v6.html"
         },
         {
-          "name": "Version 7 \u00b7 The mixed direction",
+          "name": "Version 7 · The mixed direction",
           "path": "report_v7.html"
         },
         {
-          "name": "Version 8 \u00b7 A coherent queen",
+          "name": "Version 8 · A coherent queen",
           "path": "report_v8.html"
         },
         {
-          "name": "Version 9 \u00b7 Palette studies",
+          "name": "Version 9 · Palette studies",
           "path": "report_v9.html"
         },
         {
@@ -136,6 +136,44 @@
       "status": "active",
       "pinned": false,
       "sample": true
+    },
+    {
+      "id": "exploittheworld-af3347fa",
+      "title": "ExploitTheWorld",
+      "description": "",
+      "type": "standalone",
+      "category": "image-gen",
+      "created": "2026-12-22",
+      "updated": "2026-12-22",
+      "folder": "2026-12-22_exploittheworld-af3347fa",
+      "steps": [
+        {
+          "name": "Gallery",
+          "path": "content.card.json",
+          "viewer": "card"
+        }
+      ],
+      "defaultStep": 0,
+      "status": "active"
+    },
+    {
+      "id": "fightbrothers",
+      "title": "FightBrothers",
+      "description": "3D-Low-Poly-Actionspiel in Godot: aktueller Stand, Charaktere und Fähigkeiten, Fertiges und nächste Schritte.",
+      "type": "standalone",
+      "category": "project",
+      "created": "2026-12-22",
+      "updated": "2026-12-23",
+      "folder": "2026-12-22_fightbrothers",
+      "steps": [
+        {
+          "name": "Projektstand",
+          "path": "content.card.json",
+          "viewer": "card"
+        }
+      ],
+      "defaultStep": 0,
+      "status": "active"
     }
   ]
 }

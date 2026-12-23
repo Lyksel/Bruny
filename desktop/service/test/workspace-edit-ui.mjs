@@ -39,7 +39,7 @@ try {
   await expect(peer.locator('.home [data-card="sample"] button')).toHaveAttribute('aria-label', 'Edit Character Workshop: Done');
   await dot().click(); await menu.getByRole('combobox', { name: 'Card category' }).selectOption('dev');
   await expect(homeCard.locator('.chip').first()).toHaveText(/dev/);
-  await expect(homeCard.locator('xpath=ancestor::section').locator('.section-title')).toHaveText(/dev/);
+  await expect(homeCard.locator('xpath=ancestor::section').locator('.section-title')).toHaveText(/dev/i);
   await dot().click(); await menu.getByRole('button', { name: 'Archived', exact: true }).click();
   await expect(homeCard).toHaveCount(0);
   assert.equal(await readFile(path.join(repo, 'workspace', 'sample', 'report.html'), 'utf8'), report);
@@ -90,7 +90,7 @@ try {
       const rect = await menu.boundingBox();
       assert.ok(rect.x >= 10 && rect.y >= 10 && rect.x + rect.width <= width - 10 && rect.y + rect.height <= 730, JSON.stringify(rect));
       const color = await menu.evaluate(element => getComputedStyle(element).backgroundColor);
-      assert.equal(color, theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(19, 19, 22)');
+      assert.equal(color, theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(31, 28, 61)');
       await page.screenshot({ path: path.join(repo, `menu-${theme}-${width}.png`) });
       await page.keyboard.press('Escape');
     }

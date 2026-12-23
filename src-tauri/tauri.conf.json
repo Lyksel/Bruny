@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Mr. Mak Workspace",
+  "productName": "Bruny",
   "version": "0.6.6",
   "identifier": "com.mrmak.workspace",
   "build": {

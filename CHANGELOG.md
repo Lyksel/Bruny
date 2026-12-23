@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- Rename the app to **Bruny**, with its own logo for both windows, the taskbar, the phone and macOS. Chats, settings and the `.mrmak` folder stay where they are.
+- Give every action in Chats a word next to its icon, all in one bar: New chat, Find, History, the state of your computers, Talk, Cards, Settings and **Quit**.
+- Ask three questions in New chat: what it is about, which project, who does the work. The rest stays under **More options**.
+- Open every setting from the Chats window: Computers, Phone, Projects, This chat, All chats, Appearance and Speech. The Options menu inside a chat is gone; right-click a tab for the quick ones.
+- Sort tabs into **projects** (formerly groups) by default. A tab taken out of its project stays out, and Settings turns it off.
+- Start a chat with the **plus** next to a project's name: same folder, agent, effort, permissions and computer as last time there, or as fixed in Settings. On the phone too.
+- Use a more colorful Dark and Light theme, a color per project group and per card category.
+- Run Claude Code, Codex, OpenCode, Antigravity and Kimi chats on any number of other computers over SSH, with Linux, macOS or Windows, from the normal Chats window or the phone. Add them in Settings; New chat then asks **Where?**. Work comes back as Git commits, directly between your computers. Conflicts and unsaved files are never overwritten. See [other computers](docs/remote-computer.md).
+- Keep those chats working while this computer is off. They run in `tmux` there, commit after every turn, and reconnect by themselves.
+- Bring all computers to the same state before every start: Bruny collects from each one, combines the work and hands it to the computer the chat runs on. It also collects at start, after sleep and every few minutes. If the other computer cannot be reached, Bruny says how old the work here is and asks before it starts.
+- Combine changes from both computers: open changes are committed first when files overlap, and Claude can merge real conflicts in a new chat.
+- Set up a local Git repository for a folder without one before it goes to the other computer. Large data can stay out.
+- Copy files that Git ignores, such as exports and `.env`, back as well. A different file here stays, and the other version is added next to it.
+- Ask about uncommitted changes before a remote chat, with an option to always commit them for that project. New files that look like credentials are left out.
+- Warn before starting or resuming a chat while the same project is open in a chat on the other computer.
+- Pull new commits before a new chat in a Git project when nothing conflicts. Turn it off in Settings.
+
 ## 0.6.6 - 2026-11-20
 
 - Simplify New chat: the name field comes first, one agent dropdown replaces the six tiles, the permission choice stays visible, and project, folder, group, effort and resume are under **More options**, whose folded row shows the current folder, group and effort.

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import { readFile, stat, realpath } from 'node:fs/promises';
@@ -8,7 +9,7 @@ import { Sessions } from './sessions.mjs';
 import { Coordinator, openChatArguments } from './coordinator.mjs';
 import { Files, serveFile } from './files.mjs';
 import { importFile, dragFiles, moveFile, recyclePath, MAX_FILE_BYTES } from './file-transfers.mjs';
-import { inventory } from './agents.mjs';
+import { AGENTS, inventory } from './agents.mjs';
 import { Attachments, attachmentText, MAX_IMAGE_BYTES } from './attachments.mjs';
 import { ContextLibrary } from './context.mjs';
 import { groupLabel, taskTitle } from './titles.mjs';
@@ -19,7 +20,7 @@ import { QuickActions } from './quick-actions.mjs';
 import { defaultVoiceStyle, voiceSession } from './voice-profile.mjs';
 import { NativeSettings } from './native-settings.mjs';
 import { McpInventory } from './mcp.mjs';
-import { body, equalSecret, json, publicError, readJson, realFile, saveJson, secret } from './util.mjs';
+import { body, equalSecret, expandHome, json, publicError, readJson, realFile, saveJson, secret } from './util.mjs';
 import { ProjectAdapterRegistry } from './project-adapters/registry.mjs';
 import { KnowledgeManager, MarkdownKnowledgeProvider } from './knowledge/providers.mjs';
 import { IntegrationManager } from './integrations/manager.mjs';
@@ -36,10 +37,13 @@ import { LocalReadAloud } from './local-read-aloud.mjs';
 import { Handoffs } from './handoff.mjs';
 import { chatCommands } from './chat-commands.mjs';
 import { isThemePreference } from './appearance.mjs';
+import { RemoteComputer, localPath, placeKey, remoteAddress } from './remote.mjs';
+import { commitAll, inspect, pullUpstream } from './project-git.mjs';
+import { setUpProject, surveyFolder } from './project-setup.mjs';
 
 const listen = server => new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)); });
 
-export async function createService({ repo, uiDir, stateDir, token = secret(), native = () => {}, restoreSessions = false, mcpOptions, mobileOptions }) {
+export async function createService({ repo, uiDir, stateDir, token = secret(), native = () => {}, restoreSessions = false, mcpOptions, mobileOptions, remoteOptions }) {
   repo = await realpath(repo);
   stateDir ||= path.join(repo, '.mrmak');
   const dictation = mobileOptions?.dictation || new MobileDictation(repo);
@@ -60,10 +64,25 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   const environment = parseEnv(await readFile(path.join(repo, '.env'), 'utf8').catch(() => ''));
   const settingsPath = path.join(stateDir, 'settings.json');
   const savedSettings = await readJson(settingsPath, null);
-  let settings = { defaultAgent: 'codex', defaultBypass: false, defaultEffort: defaultWorkerEffort, coordinatorModel: environment.MRMAK_COORDINATOR_MODEL?.trim() || null, terminalFontSize: 13, terminalAppearance: 'original', workspaceTheme: 'dark', coordinatorEffort: 'medium', voiceName: 'cedar', voiceStyle: defaultVoiceStyle, handoffAfter: 40, handoffAt: savedSettings?.handoffAfter === 0 ? 0 : 70, groupTabsByProject: false, projectOrder: [], systemEvents: 'compact', ...savedSettings };
+  let settings = { defaultAgent: 'codex', defaultBypass: false, defaultEffort: defaultWorkerEffort, coordinatorModel: environment.MRMAK_COORDINATOR_MODEL?.trim() || null, terminalFontSize: 13, terminalAppearance: 'original', workspaceTheme: 'dark', coordinatorEffort: 'medium', voiceName: 'cedar', voiceStyle: defaultVoiceStyle, handoffAfter: 40, handoffAt: savedSettings?.handoffAfter === 0 ? 0 : 70, groupTabsByProject: false, autoGroupTabs: true, projectOrder: [], systemEvents: 'compact', ...savedSettings };
+  // Until now one computer could be set up; it becomes the first of the list.
+  if (settings.remote) {
+    const { host, user, default: preferred } = settings.remote;
+    if (!settings.computers?.length) { const id = randomUUID(); settings.computers = [{ id, name: host, host, user }]; settings.defaultPlace = preferred === false ? 'local' : id; }
+    delete settings.remote;
+    await saveJson(settingsPath, settings);
+  }
+  const remote = sessions.remote = await new RemoteComputer({ sessions, settings: () => settings, ...remoteOptions }).init();
+  sessions.on('turn-ended', session => remote.afterTurn(session));
   if (settings.groupTabsByProject === true) {
     await sessions.groupByProject(settings.projectOrder);
     settings.groupTabsByProject = false;
+    await saveJson(settingsPath, settings);
+  }
+  // Tabs sit with their project by default. Tabs from before this setting join once.
+  sessions.autoGroup = () => settings.autoGroupTabs !== false;
+  if (savedSettings && savedSettings.autoGroupTabs === undefined) {
+    await sessions.groupLooseTabs();
     await saveJson(settingsPath, settings);
   }
   if (await dictation.initializeProvider?.(settings, savedSettings !== null)) await saveJson(settingsPath, settings);
@@ -105,11 +124,142 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
     if (selectedId === id) { selectedId = sessions.active()[0]?.id || null; settings.selectedId = selectedId; scheduleSettings(); broadcast('selection', { selectedId }); }
     return { closed: true, savedInHistory: true };
   };
+  // The app asks before it does one of these; `details` tells it what to show.
+  const question = (message, details) => Object.assign(new Error(message), { status: 409, details });
+  const refuseParallel = async (folder, target, id) => {
+    const chats = await remote.parallel(folder, target, id);
+    if (chats.length) throw question(!chats[0].host ? `"${chats[0].name}" is running on this computer in the same project. Working on both computers at once can cause conflicts.` : `"${chats[0].name}" is running on ${chats[0].host} in the same project. Working on both computers at once can cause conflicts.`, { kind: 'parallel', chats });
+  };
+  // Work and a person's own changes meet: ask how to go on. `elsewhere` leaves out
+  // starting without the work, which the other computer could not send later.
+  const overlap = (result, elsewhere) => question(result.message, { ...result.details, elsewhere: !!elsewhere });
+  // Before a chat works here, everything from the other computer is brought here.
+  // Only the desktop asks (`ask`); the phone and Bruny start and show the state.
+  // `except` is the computer a chat is about to run on: it is exchanged right after.
+  const bringHere = async (folder, { ask, combine, stale, except } = {}) => {
+    const top = await remote.root(folder), entries = remote.entries(top).filter(item => !except || placeKey(item) !== placeKey(except));
+    if (!entries.length) return null;
+    const before = new Map(entries.map(item => [item.host, item.lastAt || null]));
+    const result = stale === true ? { state: entries[0].state, message: entries[0].message, entry: entries[0] } : await remote.collect(top, { combine: combine === true, except });
+    const entry = result?.entry, running = !!entry?.live?.length;
+    if (!result || result.state === 'missing') return null;
+    if (ask && stale !== true) {
+      if (result.details) throw overlap(result);
+      if (['offline', 'error', 'blocked', 'conflict'].includes(result.state)) throw question(result.message, { kind: 'stale', host: entry.host, lastAt: before.get(entry.host) || null, running, message: result.message });
+    }
+    return result.state === 'synced' && !result.message ? null : { state: result.state === 'other-branch' ? 'synced' : result.state, message: result.message || null, at: new Date().toISOString() };
+  };
+  // Every new chat comes through here: warn about work on the other computer, bring its
+  // work here, save open changes for a chat there, then start the terminal.
+  const openChat = async ({ location, commit, alwaysCommit, allowParallel, combine, stale, setup, ask, remote: _remote, sync: _sync, ...data }) => {
+    const elsewhere = !!location && location !== 'local', cwd = expandHome(data.cwd || repo);
+    const place = elsewhere ? remote.place(location) : null;
+    if (elsewhere && !place) throw new Error('This computer is not set up any more. Choose another one in Settings.');
+    if (elsewhere) {
+      if (data.agent === 'shell' || data.resumeId) throw new Error('Only a new agent chat can run on another computer.');
+      const there = await remote.status(place), wanted = inventory().find(item => item.id === data.agent);
+      if (!there.reachable) throw new Error(there.error);
+      if (!wanted || !there.agents.includes(wanted.id)) throw new Error(`${wanted?.label || 'This agent'} is not installed on ${place.name}.`);
+    }
+    if (data.agent !== 'shell' && allowParallel !== true) await refuseParallel(cwd, place);
+    let brought = null;
+    if (data.agent !== 'shell') {
+      brought = await bringHere(cwd, { ask, combine, stale, except: place });
+      // Collecting also shows chats that kept running there while this computer was off.
+      if (allowParallel !== true) await refuseParallel(cwd, place);
+    }
+    let project = data.agent === 'shell' ? null : await inspect(cwd).catch(error => { if (elsewhere) throw error; return null; });
+    if (elsewhere) {
+      if (!project) {
+        if (!setup) throw question('This folder has no Git project yet.', { kind: 'setup', host: place.name, ...await surveyFolder(cwd) });
+        project = await setUpProject(cwd, { exclude: Array.isArray(setup.exclude) ? setup.exclude.slice(0, 50) : [] });
+        remote.roots.clear();
+      }
+      if (project.unfinished) throw new Error('A merge or rebase is unfinished in this project. Finish it first.');
+      if (!project.branch) throw new Error('Check out a branch in this project first.');
+      const key = projectKey(project.top), automatic = settings.autoCommitProjects || [];
+      if (alwaysCommit === true && !automatic.some(item => projectKey(item) === key)) { settings.autoCommitProjects = [...automatic, project.top].slice(-100); await saveSettings(); broadcast('settings', { settings }); }
+      if (project.dirty.length) {
+        if (commit === true || (settings.autoCommitProjects || []).some(item => projectKey(item) === key)) await commitAll(project.top, `Save work before running on ${place.host}`);
+        else if (commit !== false) throw question(`${project.dirty.length} ${project.dirty.length === 1 ? 'file is' : 'files are'} not committed yet.`, { kind: 'uncommitted', host: place.name, total: project.dirty.length, files: project.dirty.slice(0, 200), held: project.held.slice(0, 50) });
+      }
+    }
+    let sync = brought || undefined;
+    // Files are not changed under an agent that is working in this project.
+    if (project?.branch && project.head && settings.autoPull !== false && !(await remote.busyHere(project.top))) {
+      const pulled = await pullUpstream(project.top).catch(error => ({ state: 'error', message: error.message }));
+      if (pulled.message) sync = { state: !sync || pulled.state !== 'updated' ? pulled.state : sync.state, message: [sync?.message, pulled.message].filter(Boolean).join(' '), at: new Date().toISOString() };
+    }
+    let target;
+    if (elsewhere) {
+      target = remote.location(place, project);
+      const result = await remote.sync(target, { title: data.name || 'new chat', opening: true, combine: combine === true });
+      if (result.details && ask) throw overlap(result, true);
+      if (['conflict', 'blocked', 'other-branch'].includes(result.state)) throw new Error(result.message);
+      if (!result.root) throw new Error(result.message || `${place.host} has no copy of this project yet.`);
+      target.root = result.root; target.tmux = result.tmux;
+      sync = sync && sync.state !== 'updated' ? sync : { state: result.state, message: [sync?.message, result.message].filter(Boolean).join(' ') || null, at: new Date().toISOString() };
+    }
+    return sessions.create({ ...data, cwd, remote: target, sync });
+  };
+  // How chats of a project start: what was fixed in Settings, or used there last.
+  const projectChoice = folder => {
+    const saved = settings.projects?.[projectKey(folder)];
+    if (saved) return saved;
+    const last = sessions.list().filter(item => item.agent !== 'shell' && projectKey(item.cwd) === projectKey(folder)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+    if (!last) return {};
+    const place = last.remote && remote.known(last.remote)?.id;
+    return { agent: last.agent, bypass: last.bypass, ...(last.effort && { effort: last.effort }), ...(place && { place }) };
+  };
+  const remember = async (folder, choice, fixed = false) => {
+    const key = projectKey(folder), { [key]: before, ...others } = settings.projects || {};
+    if (before?.fixed && !fixed) return;
+    settings.projects = Object.fromEntries([...Object.entries(others), [key, { path: folder, ...choice, ...(fixed && { fixed: true }) }]].slice(-200));
+    await saveSettings(); broadcast('settings', { settings });
+  };
+  const computersFor = async folder => {
+    const [computers, top] = await Promise.all([Promise.all(remote.places().map(place => remote.status(place))), folder ? remote.root(folder) : null]);
+    return { computers, defaultPlace: settings.defaultPlace || 'local', ...(folder && { repository: !!top, choice: projectChoice(folder) }) };
+  };
+  // A new chat from a window or the phone. `quick` is the plus of a project: it fills in
+  // everything that is not given and asks only when something could go wrong.
+  const startChat = async ({ quick, fill, ...data }) => {
+    // `fill` is the phone, which shows only the agent and the computer.
+    const cwd = expandHome(data.cwd || repo), choice = quick || fill ? projectChoice(cwd) : {};
+    const wanted = { ...data, cwd, agent: data.agent || choice.agent || settings.defaultAgent, effort: data.effort || choice.effort || settings.defaultEffort, bypass: data.bypass ?? choice.bypass ?? settings.defaultBypass };
+    if (!data.location) {
+      const id = choice.place || settings.defaultPlace, place = id && id !== 'local' && wanted.agent !== 'shell' ? remote.place(id) : null;
+      const there = place && await remote.status(place);
+      const problem = !there ? null : !there.reachable ? there.error : !there.agents.includes(wanted.agent) ? `${AGENTS.find(item => item.id === wanted.agent)?.label} is not installed on ${place.name}.` : null;
+      // The project's own computer is asked about; the general preference gives way quietly.
+      if (problem && choice.place) throw question(problem, { kind: 'place', host: place.name, message: problem });
+      wanted.location = place && !problem && (choice.place || await remote.root(cwd)) ? place.id : 'local';
+    }
+    const session = await openChat({ ...wanted, ask: true });
+    if (!quick && wanted.agent !== 'shell') await remember(cwd, { agent: wanted.agent, effort: wanted.effort, bypass: wanted.bypass === true, place: wanted.location });
+    return session;
+  };
+  // A chat on this computer that combines two versions of the same files.
+  const combineWork = async cwd => {
+    const entry = remote.entries(await remote.root(cwd)).find(item => item.details?.prompt);
+    if (!entry) throw new Error('There is nothing to combine any more. Start the chat again.');
+    return startChat({ agent: 'claude', cwd, name: `Combine work from ${entry.host}`.slice(0, 100), initialPrompt: entry.details.prompt, location: 'local', stale: true, allowParallel: true });
+  };
+  const resumeChat = async (id, { nativeId, allowParallel, combine, stale, ask } = {}) => {
+    const session = sessions.get(id);
+    if (!session.process && session.agent !== 'shell') {
+      if (allowParallel !== true) await refuseParallel(session.cwd, session.remote, id);
+      const brought = await bringHere(session.cwd, { ask, combine, stale, except: session.remote });
+      if (allowParallel !== true) await refuseParallel(session.cwd, session.remote, id);
+      if (brought) session.sync = brought;
+    }
+    return sessions.resume(id, nativeId);
+  };
   const handoffs = new Handoffs({ repo, sessions, transcripts, opened: id => focus(id), changed: (id, handoff) => broadcast('handoff', { id, handoff }) });
   const attach = async (id, paths, coordinator = false) => {
     const session = sessions.get(id);
     const verified = await attachments.paths(paths);
-    sessions.input(id, attachmentText(verified, session.agent), { coordinator, submit: false });
+    sessions.input(id, attachmentText(session.remote ? await remote.paths(session, verified) : verified, session.agent), { coordinator, submit: false });
     return { attached: verified, submitted: false };
   };
   const coordinator = await new Coordinator({
@@ -119,20 +269,20 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
       const latestRequest = requestText || coordinator.operations.get(operationId)?.text || '';
       if (['reopen_chat', 'send_to_chat', 'attach_files'].includes(name)) {
         const target = sessions.get(args.id);
-        if (target.agent === 'shell') throw new Error('Use the local shell directly. Mr. Mak can send tasks only to agent chats.');
-        if (target.bypass && settings.defaultBypass !== true) throw new Error('This chat uses bypass permissions. Send the task directly, or enable bypass yourself in Settings before using Mr. Mak to control it.');
+        if (target.agent === 'shell') throw new Error('Use the local shell directly. Bruny can send tasks only to agent chats.');
+        if (target.bypass && settings.defaultBypass !== true) throw new Error('This chat uses bypass permissions. Send the task directly, or enable bypass yourself in Settings before using Bruny to control it.');
       }
       switch (name) {
         case 'list_chats': return sessions.active();
         case 'search_history': return history(args.query || '').slice(0, 70);
         case 'list_projects': { const query = String(args.query || '').toLowerCase(); return (await projectList()).filter(item => `${item.name} ${item.path}`.toLowerCase().includes(query)).slice(0, 40); }
-        case 'reopen_chat': { const session = await sessions.resume(args.id); focus(session.id); return session; }
+        case 'reopen_chat': { const session = await resumeChat(args.id); focus(session.id); return session; }
         case 'close_chat': return closeChat(args.id);
         case 'pin_chat': return sessions.pin(args.id, args.pinned);
         case 'open_chat': {
           args = openChatArguments(args);
-          if (args.bypass === true && settings.defaultBypass !== true) throw new Error('To enable bypass, choose it yourself in New chat or Settings. Mr. Mak cannot raise the selected permission level.');
-          const session = await sessions.create({ agent: args.agent, cwd: args.cwd, name: taskTitle(args.name), effort: taskEffort(latestRequest, args.effort), bypass: args.bypass === false ? false : settings.defaultBypass === true });
+          if (args.bypass === true && settings.defaultBypass !== true) throw new Error('To enable bypass, choose it yourself in New chat or Settings. Bruny cannot raise the selected permission level.');
+          const session = await openChat({ agent: args.agent, cwd: args.cwd, name: taskTitle(args.name), effort: taskEffort(latestRequest, args.effort), bypass: args.bypass === false ? false : settings.defaultBypass === true });
           focus(session.id); return session;
         }
         case 'read_chat': return sessions.read(args.id);
@@ -201,7 +351,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   function authorize(request) {
     if (request.headers.host !== new URL(origin).host) throw Object.assign(new Error('Unexpected host'), { status: 403 });
     if (request.headers.origin && request.headers.origin !== origin) throw Object.assign(new Error('Unexpected origin'), { status: 403 });
-    if (!equalSecret(request.headers.authorization, `Bearer ${token}`)) throw Object.assign(new Error('Open Mr. Mak from its desktop launcher'), { status: 401 });
+    if (!equalSecret(request.headers.authorization, `Bearer ${token}`)) throw Object.assign(new Error('Open Bruny from its desktop launcher'), { status: 401 });
   }
   const server = http.createServer(async (request, response) => {
     try {
@@ -242,7 +392,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         if (method === 'POST' && url.pathname === '/api/mobile/revoke') return json(response, 200, await mobile.revoke(data.id));
         if (method === 'GET' && url.pathname === '/api/bootstrap') {
           const keys = parseEnv(await readFile(path.join(repo, '.env'), 'utf8').catch(() => ''));
-          return json(response, 200, { repo, contentBase: `${files.origin}/view/${files.repoGrant}`, agents: inventory(), sessions: sessions.list(), settings, selectedId, notices, coordinator: coordinator.state, voice: { configured: !!(keys.OPENAI_API_KEY || keys.OPENAI_KEY || process.env.OPENAI_API_KEY), owner: voiceOwner }, voiceHistory, operations: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-30) });
+          return json(response, 200, { repo, contentBase: `${files.origin}/view/${files.repoGrant}`, agents: inventory(), sessions: sessions.list(), settings, remote: remote.overview(), selectedId, notices, coordinator: coordinator.state, voice: { configured: !!(keys.OPENAI_API_KEY || keys.OPENAI_KEY || process.env.OPENAI_API_KEY), owner: voiceOwner }, voiceHistory, operations: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-30) });
         }
         if (method === 'GET' && url.pathname === '/api/workspace') return json(response, 200, await registry());
         if (method === 'POST' && url.pathname === '/api/workspace/cards') return json(response, 201, await cards.create(data));
@@ -281,7 +431,8 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         if (method === 'GET' && url.pathname === '/api/read-aloud') return json(response, 200, await readAloud.status());
         if (method === 'POST' && url.pathname === '/api/preview/show') {
           // A link in a chat may be relative to that chat's working folder.
-          const base = typeof data.sessionId === 'string' ? sessions.get(data.sessionId).cwd : repo;
+          const chat = typeof data.sessionId === 'string' ? sessions.get(data.sessionId) : null, base = chat?.cwd || repo;
+          if (chat) data.path = localPath(chat, data.path);
           if (typeof data.path !== 'string' || !data.path.trim() || /[\x00-\x1f]/.test(data.path)) throw new Error('Choose a local file or folder.');
           const target = await realpath(path.resolve(base, data.path));
           if ((await stat(target)).isDirectory()) { native({ type: 'reveal', path: target }); return json(response, 200, { shown: 'folder', path: target }); }
@@ -328,6 +479,9 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           if (workerEfforts.includes(data.defaultEffort)) settings.defaultEffort = data.defaultEffort;
           if (Number.isInteger(data.terminalFontSize) && data.terminalFontSize >= 10 && data.terminalFontSize <= 24) settings.terminalFontSize = data.terminalFontSize;
           if (['focus', 'original'].includes(data.terminalAppearance)) settings.terminalAppearance = data.terminalAppearance;
+          if (typeof data.autoPull === 'boolean') settings.autoPull = data.autoPull;
+          if (Array.isArray(data.autoCommitProjects)) settings.autoCommitProjects = data.autoCommitProjects.filter(item => typeof item === 'string' && path.isAbsolute(item)).slice(0, 100);
+          if (data.defaultPlace === 'local' || remote.place(data.defaultPlace)) settings.defaultPlace = data.defaultPlace;
           if (typeof data.terminalOptionMeta === 'boolean') settings.terminalOptionMeta = data.terminalOptionMeta;
           if (Number.isInteger(data.handoffAfter) && (data.handoffAfter === 0 || (data.handoffAfter >= 10 && data.handoffAfter <= 500))) settings.handoffAfter = data.handoffAfter;
           if (Number.isInteger(data.handoffAt) && (data.handoffAt === 0 || (data.handoffAt >= 30 && data.handoffAt <= 95))) settings.handoffAt = data.handoffAt;
@@ -340,8 +494,54 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           if (Array.isArray(data.collapsedGroups)) settings.collapsedGroups = [...new Set(data.collapsedGroups.filter(item => typeof item === 'string' && item.length <= 60))].slice(0, 200);
           await saveSettings(); broadcast('settings', { settings }); return json(response, 200, settings);
         }
-        if (method === 'POST' && url.pathname === '/api/sessions') { const session = await sessions.create({ ...data, bypass: data.bypass ?? settings.defaultBypass, effort: data.effort ?? settings.defaultEffort }); await integrations.publish('session', { event: 'started', session }); focus(session.id); return json(response, 201, session); }
-        if (method === 'POST' && url.pathname === '/api/groups/by-project') return json(response, 200, await sessions.toggleProjectGroups());
+        if (method === 'POST' && url.pathname === '/api/sessions') { const session = await startChat(data); await integrations.publish('session', { event: 'started', session }); focus(session.id); return json(response, 201, session); }
+        // Every computer at once: where can a chat for this folder start right now?
+        if (method === 'GET' && url.pathname === '/api/computers') {
+          const folder = url.searchParams.get('path');
+          return json(response, 200, await computersFor(folder && expandHome(folder)));
+        }
+        // Fixes how a project's chats start, or goes back to what was used last.
+        if (method === 'POST' && url.pathname === '/api/projects/defaults') {
+          if (typeof data.path !== 'string' || !path.isAbsolute(data.path)) throw new Error('Choose a project folder.');
+          if (data.values === null) { const { [projectKey(data.path)]: _removed, ...others } = settings.projects || {}; settings.projects = others; await saveSettings(); broadcast('settings', { settings }); return json(response, 200, projectChoice(data.path)); }
+          const { agent, effort, bypass, place } = data.values || {};
+          if (!AGENTS.some(item => item.id === agent && item.id !== 'shell') || !workerEfforts.includes(effort) || typeof bypass !== 'boolean' || place !== 'local' && !remote.place(place)) throw new Error('Choose an agent, effort and computer from the lists.');
+          await remember(data.path, { agent, effort, bypass, place }, true);
+          return json(response, 200, projectChoice(data.path));
+        }
+        // Adds a computer, or changes the one named by `id`, after a successful test.
+        if (method === 'POST' && url.pathname === '/api/computers') {
+          const place = remoteAddress(data), saved = settings.computers || [], existing = saved.find(item => item.id === data.id);
+          if (saved.some(item => item !== existing && placeKey(item) === placeKey(place))) throw new Error(`${place.host} is already in the list.`);
+          if (!existing && saved.length >= 20) throw new Error('Remove a computer before adding another (20 at most).');
+          const result = await remote.test(place), id = existing?.id || randomUUID();
+          const name = String(data.name || '').replace(/[\x00-\x1f]/g, ' ').trim().slice(0, 40) || place.host, item = { id, name, ...place, system: result.system };
+          settings.computers = existing ? saved.map(other => other.id === id ? item : other) : [...saved, item];
+          // The first computer is where new chats start, as long as it is reachable.
+          if (!settings.defaultPlace) settings.defaultPlace = id;
+          remote.reach.set(placeKey(place), true);
+          await saveSettings(); broadcast('settings', { settings }); broadcast('remote', { remote: remote.overview() });
+          return json(response, 200, { ...result, ...item });
+        }
+        if (method === 'DELETE' && url.pathname === '/api/computers') {
+          settings.computers = (settings.computers || []).filter(item => item.id !== data.id);
+          if (settings.defaultPlace === data.id) settings.defaultPlace = 'local';
+          for (const item of Object.values(settings.projects || {})) if (item.place === data.id) delete item.place;
+          await saveSettings(); broadcast('settings', { settings }); broadcast('remote', { remote: remote.overview() });
+          return json(response, 200, { removed: true });
+        }
+        // Bring everything here now, or one project with the answer to its question.
+        if (method === 'POST' && url.pathname === '/api/remote/collect') {
+          if (typeof data.path === 'string') { const result = await remote.collect(await remote.root(data.path), { combine: data.combine === true }); if (!result) throw new Error('This project was never used on another computer.'); }
+          else await remote.collectAll(remote.place(data.computer));
+          return json(response, 200, remote.overview());
+        }
+        if (method === 'POST' && url.pathname === '/api/groups/by-project') {
+          const result = await sessions.toggleProjectGroups();
+          settings.autoGroupTabs = sessions.active().length ? sessions.projectGrouped() : settings.autoGroupTabs === false;
+          await saveSettings(); broadcast('settings', { settings });
+          return json(response, 200, result);
+        }
         if (method === 'POST' && url.pathname === '/api/groups/move') return json(response, 200, await sessions.moveGroup(data.group, data.pinned, data.targetId, data.position));
         if (method === 'POST' && url.pathname === '/api/groups/rename') {
           // A renamed group keeps its color and collapsed state; merging into an
@@ -375,7 +575,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           if (method === 'GET' && action === 'messages') {
             const session = sessions.get(id);
             const value = await conversationMedia.present(await transcripts.read(session), session, 'desktop', grant => `/media/${session.id}/${grant}`);
-            // Mr. Mak answers Claude Code's cache warning itself while it applies a footer model change.
+            // Bruny answers Claude Code's cache warning itself while it applies a footer model change.
             return json(response, 200, { ...value, prompt: session.process && !switchingModel(id) ? await readPrompt(sessions, id) : null });
           }
           if (method === 'GET' && action === 'commands') { const session = sessions.get(id); return json(response, 200, await chatCommands(session.agent, session.cwd, mcpOptions)); }
@@ -400,13 +600,15 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           if (method === 'POST' && action === 'send') {
             // One prompt: the text and any attached paths are pasted together, then submitted.
             const session = sessions.get(id), text = typeof data.text === 'string' ? data.text : '';
-            const paths = Array.isArray(data.paths) && data.paths.length ? await attachments.paths(data.paths) : [];
+            const verified = Array.isArray(data.paths) && data.paths.length ? await attachments.paths(data.paths) : [];
+            const paths = verified.length && session.remote ? await remote.paths(session, verified) : verified;
             if (!text.trim() && !paths.length) throw new Error('Write a message or attach a file.');
             return json(response, 200, sessions.input(id, `${text}${paths.length ? `${text ? '\n' : ''}${attachmentText(paths, session.agent)}` : ''}`, { coordinator: true, submit: true }));
           }
           if (method === 'POST' && action === 'focus') return json(response, 200, focus(id));
           if (method === 'POST' && action === 'stop') return json(response, 200, sessions.stop(id));
-          if (method === 'POST' && action === 'resume') { const session = await sessions.resume(id, data.nativeId); focus(id); return json(response, 200, session); }
+          if (method === 'POST' && action === 'resume') { const session = await resumeChat(id, { nativeId: data.nativeId, allowParallel: data.allowParallel, combine: data.combine, stale: data.stale, ask: true }); focus(id); return json(response, 200, session); }
+          if (method === 'POST' && action === 'sync') return json(response, 200, await remote.syncSession(sessions.get(id), { combine: data.combine === true }) || {});
           if (method === 'POST' && action === 'attach') return json(response, 200, await attach(id, data.paths));
           if (method === 'POST' && action === 'clear') return json(response, 200, await sessions.clearScreen(id));
           if (method === 'POST' && action === 'reorder') return json(response, 200, await sessions.reorder(id, data.targetId, data.position));
@@ -415,7 +617,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           if (method === 'DELETE' && !action) return json(response, 200, await closeChat(id));
         }
         if (method === 'POST' && url.pathname === '/api/window') {
-          if (!['chats', 'workspace'].includes(data.window) || !['show', 'hide', 'minimize', 'pin'].includes(data.action)) throw new Error('Unknown window action');
+          if (!['chats', 'workspace'].includes(data.window) || !['show', 'hide', 'minimize', 'pin', 'quit'].includes(data.action)) throw new Error('Unknown window action');
           native({ type: 'window', action: data.action, window: data.window, value: !!data.value }); return json(response, 200, { requested: true });
         }
         if (method === 'POST' && url.pathname === '/api/reveal') {
@@ -465,11 +667,11 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
         'Content-Security-Policy': `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: ${files.origin}; media-src 'self' blob: ${files.origin}; connect-src 'self' ws://127.0.0.1:* ${files.origin}; frame-src http://127.0.0.1:*; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`,
       });
-    } catch (error) { if (!response.headersSent) json(response, error.status || 400, { error: publicError(error) }); }
+    } catch (error) { if (!response.headersSent) json(response, error.status || 400, { error: publicError(error), ...(error.details && { details: error.details }) }); }
   });
   const origin = await listen(server);
   files.uiOrigin = origin;
-  mobile = await new MobileGateway({ ...mobileOptions, transcripts, readAloud, dictation, chooseDictation, repo, uiDir, stateDir, sessions, attachments, closeChat, settings: () => settings, changed: state => broadcast('mobile-state', { mobile: state }) }).init();
+  mobile = await new MobileGateway({ ...mobileOptions, transcripts, readAloud, dictation, chooseDictation, repo, uiDir, stateDir, sessions, attachments, closeChat, startChat, computersFor, combineWork, resumeChat: (id, given) => resumeChat(id, { ...given, ask: true }), attachmentPaths: async (session, paths) => session.remote ? remote.paths(session, paths) : paths, settings: () => settings, changed: state => broadcast('mobile-state', { mobile: state }) }).init();
   const wss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
   server.on('upgrade', (request, socket, head) => {
     const url = new URL(request.url, origin);
@@ -504,9 +706,11 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   });
   let watcher;
   try { watcher = watch(path.join(repo, 'workspace', 'workspace.json'), () => broadcast('workspace-changed', {})); watcher.on('error', () => {}); } catch { /* Registry may be created after first setup. */ }
+  remote.changed = value => broadcast('remote', { remote: value });
+  if (restoreSessions) remote.watch();
   const restoreTimer = restoreSessions ? setTimeout(() => sessions.restore().catch(error => sessions.emit('service-error', error)), 100) : null;
   return {
-    origin, contentOrigin: files.origin, token, sessions, coordinator, quick, workspace, cards, files, projects, knowledge, integrations, mobile,
+    origin, contentOrigin: files.origin, token, sessions, remote, coordinator, quick, workspace, cards, files, projects, knowledge, integrations, mobile,
     urls: { workspace: `${origin}/?desktop=1&surface=workspace&token=${token}`, chats: `${origin}/?desktop=1&surface=chats&token=${token}` },
       nativeMessage: event => nativeSettings.receive(event),
       async close() {
@@ -514,7 +718,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
       watcher?.close(); clearTimeout(restoreTimer); coordinator.close(); clearTimeout(settingsTimer); await saveSettings(); await transcriptSave; await quick.saves; await workspace.writes;
       dictation.close(); await mobile.close();
       for (const ws of wss.clients) ws.terminate();
-      wss.close(); await sessions.close();
+      wss.close(); await sessions.close(); await remote.close();
       server.closeAllConnections(); contentServer.closeAllConnections();
       await Promise.all([new Promise(resolve => server.close(resolve)), new Promise(resolve => contentServer.close(resolve)), files.close()]);
     },

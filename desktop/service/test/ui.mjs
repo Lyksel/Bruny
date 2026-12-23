@@ -49,7 +49,7 @@ try {
   try {
     await page.getByRole('status').filter({ hasText: 'Opening report' }).waitFor();
     assert.equal(await page.locator('iframe.report-frame').evaluate(element => getComputedStyle(element).visibility), 'hidden');
-    assert.equal(await page.locator('.report-document').evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(19, 19, 22)');
+    assert.equal(await page.locator('.report-document').evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(31, 28, 61)');
   } finally { releaseReport(); }
   await page.locator('.report-document[aria-busy=false]').waitFor();
   assert.equal(await page.frameLocator('iframe.report-frame').locator('body').evaluate(element => getComputedStyle(element).scrollbarColor), 'rgb(81, 76, 89) rgb(17, 18, 23)');
@@ -94,12 +94,11 @@ try {
   await page.getByRole('button', { name: 'Close MCP', exact: true }).click();
   await page.goto(service.urls.chats);
   async function setTerminalFontSize(size) {
-    await page.getByTitle('Chat options', { exact: true }).click();
-    const control = page.locator('.font-control');
-    const current = Number(await control.locator('span').last().innerText());
-    const button = control.getByRole('button', { name: size > current ? '+' : '−', exact: true });
-    for (let count = 0; count < Math.abs(size - current); count++) await button.click();
-    await page.getByTitle('Chat options', { exact: true }).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.locator('.settings-dialog nav').getByRole('button', { name: 'Appearance' }).click();
+    await page.getByLabel('Terminal text size').selectOption(String(size));
+    await page.keyboard.press('Escape');
+    await page.locator('.settings-dialog').waitFor({ state: 'detached' });
   }
   // Check the actual terminal rows, not just the host box: FitAddon can size
   // a grid into parent padding and silently clip the CLI's bottom status row.

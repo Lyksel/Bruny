@@ -3,7 +3,11 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { AgentLogo, Icon, Nose } from '../desktop/Icons'
 import SystemEvent, { type SystemEventData } from './SystemEvent'
-import type { ChatSession, RecentProject } from '../desktop/types'
+import type { ChatSession } from '../desktop/types'
+import { groupColor, groupedChats } from '../desktop/chatOrder'
+import { placeName } from '../lib/places'
+import NewChat from './NewChat'
+import { useStartChat } from './useStartChat'
 import { chatActivityLabel } from '../desktop/chatActivity'
 import { chooseMobileDictation, disconnectMobile, mobileApi, mobileEvent, reconnectMobile, onMobileEvent, selectMobileChat, startMobile, useMobile } from './client'
 import { installMobileBack, mobileChatPosition, saveMobileChatPosition, setMobileHistory, setMobileView, useMobileNavigation } from './app-state'
@@ -58,10 +62,10 @@ function Connect() {
     catch (err) { setError(err instanceof Error ? err.message : String(err)) }
     finally { setBusy(false) }
   }
-  return <main className="mobile-connect"><Nose size={64} /><span className="mobile-eyebrow">YOUR AGENTS, CLOSE AT HAND</span><h1>Mr. Mak<br /><span>on your phone.</span></h1>
-    {pending ? <div className="mobile-connect-card"><Icon name="phone" size={28} /><h2>Confirm on your computer</h2><p>Open the phone button in Mr. Mak Chats. Check this code, then choose Connect phone.</p><code className="mobile-pair-code">{pending.code}</code><span className="mobile-waiting">Waiting for confirmation…</span><button onClick={() => { sessionStorage.removeItem('mrmak.mobile.pending'); setPending(null); setError('Scan a new QR code in Chats to try again.') }}>Cancel</button></div>
+  return <main className="mobile-connect"><Nose size={64} /><span className="mobile-eyebrow">YOUR AGENTS, CLOSE AT HAND</span><h1>Bruny<br /><span>on your phone.</span></h1>
+    {pending ? <div className="mobile-connect-card"><Icon name="phone" size={28} /><h2>Confirm on your computer</h2><p>Open the phone button in Bruny Chats. Check this code, then choose Connect phone.</p><code className="mobile-pair-code">{pending.code}</code><span className="mobile-waiting">Waiting for confirmation…</span><button onClick={() => { sessionStorage.removeItem('mrmak.mobile.pending'); setPending(null); setError('Scan a new QR code in Chats to try again.') }}>Cancel</button></div>
     : pairToken ? <form className="mobile-connect-card" onSubmit={connect}><h2>Connect this phone</h2><p>Your agents and files stay on your computer.</p><label>Device name<input autoComplete="off" maxLength={60} value={name} onChange={event => setName(event.target.value)} /></label><button className="mobile-primary" disabled={busy}>{busy ? 'Connecting…' : 'Request connection'}<Icon name="arrow" size={17} /></button></form>
-    : <form className="mobile-connect-card" onSubmit={connect}><h2>Start in Mr. Mak Chats</h2><p>On your computer, press the phone icon. Scan the QR code or enter its connection code below. Keep Tailscale connected on both devices.</p><label>Connection code<input inputMode="numeric" autoComplete="off" maxLength={8} value={code} onChange={event => setCode(event.target.value.replace(/[^0-9]/g, ''))} placeholder="8 digits" /></label><button className="mobile-primary" disabled={busy || code.length !== 8}>Request connection<Icon name="arrow" size={17} /></button><button type="button" onClick={() => void startMobile()}>Check existing connection</button></form>}
+    : <form className="mobile-connect-card" onSubmit={connect}><h2>Start in Bruny Chats</h2><p>On your computer, press the phone icon. Scan the QR code or enter its connection code below. Keep Tailscale connected on both devices.</p><label>Connection code<input inputMode="numeric" autoComplete="off" maxLength={8} value={code} onChange={event => setCode(event.target.value.replace(/[^0-9]/g, ''))} placeholder="8 digits" /></label><button className="mobile-primary" disabled={busy || code.length !== 8}>Request connection<Icon name="arrow" size={17} /></button><button type="button" onClick={() => void startMobile()}>Check existing connection</button></form>}
     {(error || state.error) && <p className="mobile-error" role="alert">{error || state.error}</p>}<p className="mobile-connect-foot">Your conversations. Your computer.<br />A little more room to move.</p>
   </main>
 }
@@ -77,7 +81,7 @@ function Conversation({ session, active }: { session: ChatSession; active: boole
   const readEnd = messages.length - 1, latestUserId = messages[readStart]?.role === 'user' ? messages[readStart].id : null
   useEffect(() => () => stopReading(), [latestUserId, stopReading])
   const [initialPosition] = useState(() => mobileChatPosition(session.id))
-  const scroller = useRef<HTMLDivElement>(null), restored = useRef(false), follow = useRef(initialPosition.follow !== false), state = useMobile()
+  const scroller = useRef<HTMLDivElement>(null), restored = useRef(false), follow = useRef(initialPosition.follow !== false), state = useMobile(), starting = useStartChat(selectMobileChat)
   const [activity, setActivity] = useState<ToolActivity[]>([]), [background, setBackground] = useState<{ agents?: WorkingAgent[]; commands?: BackgroundCommand[] }>({})
   const reloadConversation = useRef<(() => Promise<void>) | null>(null)
   const [prompt, setPrompt] = useState<TerminalPromptData | null>(null), [answering, setAnswering] = useState(false)
@@ -150,29 +154,15 @@ function Conversation({ session, active }: { session: ChatSession; active: boole
       {!messages.length && <div className="mobile-chat-empty"><Icon name="chats" size={30} /><h2>{supported ? 'Ready for your next thought' : 'This chat is in the terminal'}</h2><p>{supported ? 'Messages will appear here as your agent writes its conversation history.' : 'Open the live terminal to read the conversation or respond to a CLI prompt.'}</p><button onClick={() => { speech.stop(); setMode('terminal') }}>Open terminal<Icon name="arrow" size={15} /></button></div>}
       {!!activity.length && <details className="mobile-tool-activity" aria-label="Recent tool activity"><summary>Recent activity</summary>{activity.map(item => <div key={item.id}><Icon name={item.status === 'running' ? 'terminal' : item.status === 'failed' ? 'bell' : 'history'} size={14} /><span>{item.name}</span><small>{item.status === 'running' && !running ? 'Interrupted' : item.status}{item.at && ` · ${new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}</small></div>)}</details>}
       {prompt && <TerminalPrompt prompt={prompt} answering={answering} onAnswer={choice => void answer(choice)} onOpenTerminal={() => { speech.stop(); setMode('terminal') }} />}
-      {session.activity === 'working' && <p className="mobile-agent-working"><i />Agent is working on your computer…</p>}
+      {session.activity === 'working' && <p className="mobile-agent-working"><i />Agent is working on {placeName(session, state.computers, 'your PC')}…</p>}
     </div>{showJump && <button className="mobile-jump-latest" onClick={jumpToLatest}><Icon name="down" size={16} />Jump to latest</button>}</div>}
     {mode === 'messages' && <BackgroundWork agents={background.agents} commands={background.commands} now={now} />}
-    {!running && <div className="mobile-resume"><span>This conversation is saved.</span><button disabled={!state.connected} onClick={async () => { try { await mobileApi(`/sessions/${session.id}/resume`, {}); setError('') } catch (err) { setError(err instanceof Error ? err.message : String(err)) } }}>Resume chat</button></div>}
+    {!running && <div className="mobile-resume"><span>{starting.error || 'This conversation is saved.'}</span><button disabled={!state.connected || starting.busy} onClick={() => void starting.resume(session)}>{starting.busy ? 'Getting ready…' : 'Resume chat'}</button></div>}
+    {starting.question}
     {speech.error && <p className="mobile-error" role="alert">{speech.error}</p>}
     {error && <p className="mobile-error" role="alert">{error}</p>}
     <Composer key={session.id} id={session.id} connected={state.connected} running={running} active={active} />
   </>
-}
-
-function NewChat({ close, opened }: { close: () => void; opened: (id: string) => void }) {
-  const state = useMobile(), available = state.agents.filter(item => item.available)
-  const [agent, setAgent] = useState(available.some(item => item.id === state.defaultAgent) ? state.defaultAgent! : available[0]?.id || '')
-  const [name, setName] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false)
-  const [projects, setProjects] = useState<RecentProject[]>([]), [cwd, setCwd] = useState('')
-  useEffect(() => { let alive = true; mobileApi<RecentProject[]>('/projects').then(value => { if (alive) { setProjects(value); setCwd(current => current || value[0]?.path || '') } }).catch(() => {}); return () => { alive = false } }, [])
-  async function create(event: React.FormEvent) {
-    event.preventDefault(); setBusy(true); setError('')
-    try { const session = await mobileApi<ChatSession>('/sessions', { agent, name, ...(cwd ? { cwd } : {}) }); await startMobile(); opened(session.id); close() }
-    catch (err) { setError(err instanceof Error ? err.message : String(err)) }
-    finally { setBusy(false) }
-  }
-  return <div className="mobile-modal-backdrop"><form className="mobile-modal" onSubmit={create}><header><h2>New chat</h2><button type="button" className="mobile-icon" aria-label="Close new chat" onClick={close}><Icon name="close" /></button></header><label>Agent<select value={agent} onChange={event => setAgent(event.target.value)}>{available.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><label>Chat name · English<input value={name} onChange={event => setName(event.target.value)} maxLength={100} required placeholder="e.g. Video ideas" /></label>{projects.length > 1 && <label>Project<select value={cwd} onChange={event => setCwd(event.target.value)}>{projects.map(item => <option key={item.path} value={item.path}>{item.name} · {item.path}</option>)}</select></label>}<p>{projects.length > 1 ? 'Projects you opened in Claude Code or Mr. Mak on your computer.' : 'Starts in this Workspace folder on your computer.'} {state.defaultBypass ? 'Your desktop default allows permission bypass.' : 'Uses your desktop default permissions.'}</p>{error && <p className="mobile-error" role="alert">{error}</p>}<button className="mobile-primary" disabled={busy || !agent || !state.connected}>{busy ? 'Opening…' : 'Open chat'}<Icon name="plus" size={17} /></button></form></div>
 }
 
 export default function MobileApp() {
@@ -190,9 +180,9 @@ export default function MobileApp() {
     refreshTimer.current = window.setTimeout(() => { setRefreshing(false); refreshTimer.current = undefined }, 500)
   }
   useEffect(() => {
-    document.title = 'Mr. Mak Mobile'; document.documentElement.dataset.makTheme = 'dark'
+    document.title = 'Bruny Mobile'; document.documentElement.dataset.makTheme = 'dark'
     const manifest = document.createElement('link'); manifest.rel = 'manifest'; manifest.href = '/mobile/manifest.webmanifest'; document.head.append(manifest)
-    const icon = document.createElement('link'); icon.rel = 'apple-touch-icon'; icon.href = '/assets/mak-mobile-192.png'; document.head.append(icon)
+    const icon = document.createElement('link'); icon.rel = 'apple-touch-icon'; icon.href = '/assets/bruny-mobile-192.png'; document.head.append(icon)
     const theme = document.createElement('meta'); theme.name = 'theme-color'; theme.content = '#0d0e12'; document.head.append(theme)
     const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]'), previousViewport = viewport?.content
     if (viewport) viewport.content = 'width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content'
@@ -207,6 +197,7 @@ export default function MobileApp() {
   useEffect(() => { if (state.ready && state.authenticated && view === 'chat' && !session) setMobileView('list') }, [state.ready, state.authenticated, view, session])
   useEffect(() => state.authenticated ? installMobileBack() : undefined, [state.authenticated])
   function open(id: string) { selectMobileChat(id); setCloseError(''); setMobileView('chat') }
+  const [adding, setAdding] = useState<string | null>(null), starting = useStartChat(open)
   const openRef = useRef(open)
   useEffect(() => { openRef.current = open })
   // A tapped notification opens its chat: a new window by its address, an open one by message.
@@ -234,9 +225,15 @@ export default function MobileApp() {
     catch (err) { setCloseError(err instanceof Error ? err.message : String(err)) }
     finally { setClosing(false) }
   }
-  if (!state.ready) return <div className="mobile-app mobile-loading"><Nose size={52} /><p>Connecting to Mr. Mak…</p></div>
+  if (!state.ready) return <div className="mobile-app mobile-loading"><Nose size={52} /><p>Connecting to Bruny…</p></div>
   if (!state.authenticated) return <div className="mobile-app"><Connect /></div>
   const items = [...state.sessions].filter(item => (history || item.open) && `${item.name} ${item.agent}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => Number(b.pinned) - Number(a.pinned) || (history ? b.updatedAt.localeCompare(a.updatedAt) : a.tabOrder - b.tabOrder))
+  const card = (item: ChatSession) => <button className={`mobile-chat-card ${item.activity === 'working' ? 'working' : ''}`} key={item.id} onClick={() => open(item.id)} style={{ '--chat-color': item.tabColor || state.agents.find(agent => agent.id === item.agent)?.color || '#d7aabd' } as React.CSSProperties}><span className="mobile-agent-icon"><AgentLogo agent={item.agent} size={24} />{item.unread && <i />}</span><span className="mobile-card-copy"><strong>{item.name}{item.pinned && <Icon name="pin" size={12} />}</strong><small>{state.agents.find(agent => agent.id === item.agent)?.label || item.agent} · {chatActivityLabel(item)}{item.remote && ` · ${placeName(item, state.computers)}`}</small>{item.preview && <p>{item.preview}</p>}</span><Icon name="arrow" size={15} /></button>
+  // Open chats sit under their project, as on the PC. A search or History is one plain list.
+  const list = history || query ? items.map(card) : groupedChats(items, state.projectColors).map(group => !group.name ? group.items.map(card)
+    : <section key={`${group.pinned}:${group.name}:${group.items[0].id}`} className="mobile-project" aria-label={group.name} style={{ '--project-color': groupColor(group.name, state.projectColors) } as React.CSSProperties}>
+      <header><i /><strong>{group.name}</strong><button className="mobile-icon" aria-label={`New chat in ${group.name}`} disabled={!state.connected || starting.busy} onClick={() => { setAdding(group.name); void starting.create({ quick: true, group: group.name, cwd: group.items[0].cwd }, group.items[0].cwd).finally(() => setAdding(null)) }}>{adding === group.name ? <span className="mobile-spinner" aria-label="Starting" /> : <Icon name="plus" size={18} />}</button></header>
+      {group.items.map(card)}</section>)
   const title = view === 'chat' && session ? session.name : view === 'results' ? 'Workspace' : history ? 'History' : 'Chats'
   return <div className="mobile-app"><header className={`mobile-header ${view === 'chat' ? 'mobile-header-chat' : ''}`}>
     {view === 'chat' && <button className="mobile-icon" aria-label="Back to chats" onClick={() => setMobileView('list')}><Icon name="back" /></button>}
@@ -250,12 +247,14 @@ export default function MobileApp() {
     </nav>
     <button className="mobile-icon" aria-label="Phone settings" title="Phone settings" onClick={() => setSettings(!settings)}><Icon name="phone" size={19} /></button>
   </header>
-    {installation.available && !installation.dismissed && <aside className="mobile-install" aria-label="Install Mr. Mak"><div><strong>Keep Mr. Mak on your phone</strong><p>Add the nose to your Home Screen and open it as an app.</p></div><button onClick={() => void installation.install()} disabled={installation.busy}>Install</button><button className="mobile-icon" aria-label="Not now" title="Not now" onClick={installation.dismiss}><Icon name="close" size={17} /></button></aside>}
+    {installation.available && !installation.dismissed && <aside className="mobile-install" aria-label="Install Bruny"><div><strong>Keep Bruny on your phone</strong><p>Add Bruny to your Home Screen and open it as an app.</p></div><button onClick={() => void installation.install()} disabled={installation.busy}>Install</button><button className="mobile-icon" aria-label="Not now" title="Not now" onClick={installation.dismiss}><Icon name="close" size={17} /></button></aside>}
     {installation.error && <p className="mobile-error" role="alert">{installation.error}</p>}
     {!state.connected && <div className="mobile-offline" role="status">{state.error || 'Reconnecting… Keep Tailscale connected and your computer awake.'}</div>}
     {closeError && <div className="mobile-error" role="alert">{closeError}<button className="mobile-icon" aria-label="Dismiss close error" onClick={() => setCloseError('')}><Icon name="close" size={15} /></button></div>}
-    {settings && <div className="mobile-device-settings"><strong>{state.device?.name}</strong><p>Chats run on your computer. Switching views here leaves your desktop view alone.</p>{installation.installed ? <p>Mr. Mak is installed on this phone.</p> : installation.available ? <button onClick={() => void installation.install()} disabled={installation.busy}>Install Mr. Mak</button> : <p>To add Mr. Mak to your Home Screen, open your browser’s menu and choose Install app or Add to Home Screen. On iPhone, use Safari’s Share menu.</p>}<ReadingVoiceSettings /><NotificationSettings disabled={!state.connected} /><DictationSettings info={state.dictation} onChange={chooseMobileDictation} disabled={!state.connected} /><button onClick={() => { if (window.confirm('Disconnect this phone from Mr. Mak?')) void disconnectMobile() }}>Disconnect this phone</button></div>}
-    <div className="mobile-view-host"><div className="mobile-persistent-view" aria-hidden={view !== 'results'} inert={view !== 'results'}><Results header={view === 'results' ? resultsHeader : null} active={view === 'results'} /></div>{session && <div className="mobile-persistent-view" aria-hidden={view !== 'chat'} inert={view !== 'chat'}><Conversation key={session.id} session={session} active={view === 'chat'} /></div>}{view === 'list' && <main className="mobile-chat-list"><label className="mobile-search"><Icon name="search" size={17} /><input aria-label="Find a chat" placeholder="Find a conversation…" value={query} onChange={event => setQuery(event.target.value)} /></label><div className="mobile-chat-cards">{items.map(item => <button className={`mobile-chat-card ${item.activity === 'working' ? 'working' : ''}`} key={item.id} onClick={() => open(item.id)} style={{ '--chat-color': item.tabColor || state.agents.find(agent => agent.id === item.agent)?.color || '#d7aabd' } as React.CSSProperties}><span className="mobile-agent-icon"><AgentLogo agent={item.agent} size={24} />{item.unread && <i />}</span><span className="mobile-card-copy"><strong>{item.name}{item.pinned && <Icon name="pin" size={12} />}</strong><small>{state.agents.find(agent => agent.id === item.agent)?.label || item.agent} · {chatActivityLabel(item)}</small>{item.preview && <p>{item.preview}</p>}</span><Icon name="arrow" size={15} /></button>)}{!items.length && <p className="mobile-list-empty">{query ? 'No matching chats.' : 'Open a chat to give your next idea a place.'}</p>}</div><p className="mobile-list-foot">A thought on your phone.<br />A task on your computer.</p></main>}</div>
+    {settings && <div className="mobile-device-settings"><strong>{state.device?.name}</strong><p>Your PC starts the chats and keeps them in sync. Switching views here leaves your desktop view alone.</p>{installation.installed ? <p>Bruny is installed on this phone.</p> : installation.available ? <button onClick={() => void installation.install()} disabled={installation.busy}>Install Bruny</button> : <p>To add Bruny to your Home Screen, open your browser’s menu and choose Install app or Add to Home Screen. On iPhone, use Safari’s Share menu.</p>}<ReadingVoiceSettings /><NotificationSettings disabled={!state.connected} /><DictationSettings info={state.dictation} onChange={chooseMobileDictation} disabled={!state.connected} /><button onClick={() => { if (window.confirm('Disconnect this phone from Bruny?')) void disconnectMobile() }}>Disconnect this phone</button></div>}
+    <div className="mobile-view-host"><div className="mobile-persistent-view" aria-hidden={view !== 'results'} inert={view !== 'results'}><Results header={view === 'results' ? resultsHeader : null} active={view === 'results'} /></div>{session && <div className="mobile-persistent-view" aria-hidden={view !== 'chat'} inert={view !== 'chat'}><Conversation key={session.id} session={session} active={view === 'chat'} /></div>}{view === 'list' && <main className="mobile-chat-list"><label className="mobile-search"><Icon name="search" size={17} /><input aria-label="Find a chat" placeholder="Find a conversation…" value={query} onChange={event => setQuery(event.target.value)} /></label><div className="mobile-chat-cards">{list}{!items.length && <p className="mobile-list-empty">{query ? 'No matching chats.' : 'Open a chat to give your next idea a place.'}</p>}</div><p className="mobile-list-foot">A thought on your phone.<br />A task on your computers.</p></main>}</div>
+    {starting.error && <div className="mobile-error" role="alert">{starting.error}<button className="mobile-icon" aria-label="Dismiss start error" onClick={() => starting.setError('')}><Icon name="close" size={15} /></button></div>}
+    {starting.question}
     {creating && <NewChat close={() => setCreating(false)} opened={open} />}
   </div>
 }

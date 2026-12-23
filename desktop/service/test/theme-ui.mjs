@@ -65,7 +65,7 @@ try {
   await page.getByLabel('Workspace theme', { exact: true }).selectOption('light');
   await expect(page.locator('html')).toHaveAttribute('data-workspace-theme', 'light');
   await expect(second.locator('html')).toHaveAttribute('data-workspace-theme', 'light');
-  await expect(second.locator('.content')).toHaveCSS('background-color', 'rgb(247, 248, 250)');
+  await expect(second.locator('.content')).toHaveCSS('background-color', 'rgb(246, 244, 255)');
   await expect(second.locator('.entity-card')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(chats.locator('html')).toHaveAttribute('data-workspace-theme', 'dark');
   await expect(report().locator('html')).toHaveAttribute('data-mrmak-theme', 'light');
@@ -86,7 +86,14 @@ try {
   await mkdir(output, { recursive: true });
   await chats.setViewportSize({ width: 620, height: 850 });
   const terminalElement = await chats.locator('.terminal-host .xterm').elementHandle();
-  await chats.getByRole('button', { name: 'Chat appearance', exact: true }).click();
+  const chatTheme = async id => {
+    await chats.getByRole('button', { name: 'Settings', exact: true }).click();
+    await chats.locator('.settings-dialog nav').getByRole('button', { name: 'Appearance' }).click();
+    await chats.getByLabel('Chat theme', { exact: true }).selectOption(id);
+    await expect(chats.getByLabel('Chat theme', { exact: true })).toBeEnabled();
+    await chats.keyboard.press('Escape');
+    await expect(chats.locator('.settings-dialog')).toHaveCount(0);
+  };
   for (const theme of themes) {
     await page.getByLabel('Workspace theme', { exact: true }).selectOption(theme.id);
     await expect(page.locator('html')).toHaveAttribute('data-workspace-theme', theme.id);
@@ -94,7 +101,7 @@ try {
     await expect(report().locator('html')).toHaveAttribute('data-mrmak-theme', theme.id);
     assert.equal(await report().locator('html').evaluate(() => window.mountId), mountId);
     assert.equal(await report().getByRole('textbox', { name: 'Keep my draft' }).inputValue(), 'Keep this edit');
-    await chats.getByLabel('Chat theme', { exact: true }).selectOption(theme.id);
+    await chatTheme(theme.id);
     await expect(chats.locator('html')).toHaveAttribute('data-workspace-theme', theme.id);
     assert.equal(await terminalElement.evaluate(node => node.isConnected), true);
     await readable(chats.locator('.chat-group-chip .chip-name'), theme.bg, `${theme.id} group label`);
@@ -107,30 +114,26 @@ try {
     await second.screenshot({ path: path.join(output, `${theme.id}-workspace.png`) });
     await chats.screenshot({ path: path.join(output, `${theme.id}-terminal.png`) });
   }
-  await chats.getByRole('button', { name: 'Chat appearance', exact: true }).click();
   await chats.getByRole('button', { name: 'Conversation', exact: true }).click();
   await expect(chats.getByRole('heading', { name: 'A comfortable place to focus' })).toBeVisible();
   const draft = chats.locator('.conversation-composer textarea');
   await draft.fill('Keep my chat draft');
-  await chats.getByRole('button', { name: 'Chat appearance', exact: true }).click();
   for (const theme of themes) {
-    await chats.getByLabel('Chat theme', { exact: true }).selectOption(theme.id);
+    await chatTheme(theme.id);
     await expect(chats.locator('html')).toHaveAttribute('data-workspace-theme', theme.id);
     await expect(draft).toHaveValue('Keep my chat draft');
     await readable(chats.locator('.agent-label'), theme.bg, `${theme.id} provider label`);
     await readable(chats.locator('.conversation-copy-text').last(), theme.bg, `${theme.id} message`);
     await readable(chats.locator('.conversation-send'), theme.accent, `${theme.id} send icon`);
-    await chats.getByRole('button', { name: 'Chat appearance', exact: true }).click();
     await chats.screenshot({ path: path.join(output, `${theme.id}-chat.png`) });
     for (const width of [390, 768, 1280]) {
       await chats.setViewportSize({ width, height: 850 });
       assert.equal(await chats.locator('html').evaluate(node => node.scrollWidth <= innerWidth), true, `${theme.id}: fits ${width}px`);
     }
     await chats.setViewportSize({ width: 620, height: 850 });
-    await chats.getByRole('button', { name: 'Chat appearance', exact: true }).click();
   }
   assert.deepEqual(writes, [], 'Theme changes must not send input to the CLI');
-  await chats.getByLabel('Chat theme', { exact: true }).selectOption('nordic-polar-night');
+  await chatTheme('nordic-polar-night');
   await page.getByLabel('Workspace theme', { exact: true }).selectOption('light');
   await expect(chats.locator('html')).toHaveAttribute('data-workspace-theme', 'nordic-polar-night');
   await page.getByRole('button', { name: 'Close settings', exact: true }).click();

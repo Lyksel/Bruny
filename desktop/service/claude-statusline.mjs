@@ -1,6 +1,6 @@
 // Claude Code runs this as a chat's status line command and writes its live session
 // state to stdin as JSON (https://code.claude.com/docs/en/statusline). It saves the
-// model and effort for Mr. Mak's chat footer, and prints nothing, so the terminal
+// model and effort for Bruny's chat footer, and prints nothing, so the terminal
 // keeps its own layout.
 //
 // Usage: node claude-statusline.mjs <file.json>.

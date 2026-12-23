@@ -8,7 +8,7 @@ $taskRoot = [System.IO.Path]::GetFullPath($PSScriptRoot)
 if ($Mode -eq 'Update') {
   $taskProcesses = @(Get-CimInstance Win32_Process -ErrorAction Stop)
   if ($env:MRMAK_PARENT_PID -or (Test-MakAncestor $taskProcesses $PID)) {
-    throw 'Run Setup.ps1 -Mode Update in a separate Windows PowerShell window opened from Start, outside Mr. Mak. Quitting Mr. Mak would stop an updater launched in its chat.'
+    throw 'Run Setup.ps1 -Mode Update in a separate Windows PowerShell window opened from Start, outside Bruny. Quitting Bruny would stop an updater launched in its chat.'
   }
   if (-not $InstallDirectory) { $InstallDirectory = Get-MakInstallDirectory }
   $InstallDirectory = [IO.Path]::GetFullPath($InstallDirectory)
@@ -25,7 +25,7 @@ try {
   $taskCodex = Get-Command codex -ErrorAction SilentlyContinue
   $taskClaude = Get-Command claude -ErrorAction SilentlyContinue
   $taskOpenCode = Get-Command opencode -ErrorAction SilentlyContinue
-  Write-Host 'Mr. Mak Workspace setup'
+  Write-Host 'Bruny setup'
   Write-Host ('Node: ' + [bool]$taskNode + ' | npm: ' + [bool]$taskNpm + ' | Rust (desktop source build only): ' + [bool]$taskCargo)
   Write-Host ('Codex CLI: ' + [bool]$taskCodex + ' | Claude Code CLI: ' + [bool]$taskClaude + ' | OpenCode: ' + [bool]$taskOpenCode)
   if (-not $taskCodex -and -not $taskClaude -and -not $taskOpenCode) {
@@ -53,7 +53,7 @@ try {
     $taskBundle = Join-Path $taskRoot 'src-tauri/target/release/bundle/nsis'
     if ($Mode -eq 'Desktop') {
       Write-Host ('Installer ready in ' + $taskBundle)
-      Write-Host 'Run the installer, then double-click Start Mr. Mak.cmd.'
+      Write-Host 'Run the installer, then double-click Start Bruny.cmd.'
       exit 0
     }
     $taskVersion = (Get-Content -LiteralPath (Join-Path $taskRoot 'src-tauri/tauri.conf.json') -Raw | ConvertFrom-Json).version
@@ -61,7 +61,7 @@ try {
       Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not $taskSetup) { throw ('No ' + $taskVersion + ' installer was found in ' + $taskBundle + '.') }
     # The silent installer closes a running app without asking, and agents may
-    # still be working in it. Wait until the owner quits Mr. Mak and its service.
+    # still be working in it. Wait until the owner quits Bruny and its service.
     $taskInstallDirectories = @($InstallDirectory)
     # Include custom installations already running, even if their service takes
     # a moment to exit after the native window disappears. Never kill processes.
@@ -74,14 +74,14 @@ try {
       return @(Get-MakUpdateProcesses @(Get-CimInstance Win32_Process -ErrorAction Stop) $taskInstallDirectories).Count -gt 0
     }
     if (& $taskRunning) {
-      Write-Host 'Finish active agent tasks, then choose Quit from the Mr. Mak tray menu. Setup continues by itself.'
+      Write-Host 'Finish active agent tasks, then choose Quit from the Bruny tray menu. Setup continues by itself.'
       while (& $taskRunning) { Start-Sleep -Seconds 2 }
     }
     Write-Host ('Installing ' + $taskSetup.Name)
     # NSIS requires /D to be last and unquoted, including paths with spaces.
     $taskInstaller = Start-Process -FilePath $taskSetup.FullName -ArgumentList @('/S', ('/D=' + $InstallDirectory)) -WindowStyle Hidden -Wait -PassThru
     if ($taskInstaller.ExitCode -ne 0) { throw ('The installer stopped with code ' + $taskInstaller.ExitCode + '. Run it from ' + $taskBundle + ' to see its message.') }
-    Write-Host 'Installed. Starting Mr. Mak.'
+    Write-Host 'Installed. Starting Bruny.'
     $taskApp = Join-Path $InstallDirectory 'mrmak-workspace.exe'
     if (-not (Test-Path -LiteralPath $taskApp)) { throw ('The installed app was not found in ' + $InstallDirectory + '. Open the installer to inspect its destination.') }
     Start-Process -FilePath $taskApp -ArgumentList @('--repo', ('"' + $taskRoot + '"')) -WorkingDirectory $taskRoot -WindowStyle Hidden

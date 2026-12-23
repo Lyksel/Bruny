@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { AgentInfo, ChatSession } from '../desktop/types'
+import type { AgentInfo, ChatSession, Computer, OpenQuestion } from '../desktop/types'
 import { resetMobileNavigation } from './app-state'
 import { clearVoiceDrafts, type VoiceDraft } from './voice-drafts'
 import { anySignal } from '../lib/abort'
@@ -11,7 +11,7 @@ interface MobileState {
   sessions: ChatSession[]; agents: AgentInfo[]; selectedId: string | null
   device?: { id: string; name: string }; defaultAgent?: string; defaultBypass?: boolean
   dictation?: DictationInfo
-  mutedChats?: string[]
+  mutedChats?: string[]; computers?: Computer[]; projectColors?: Record<string, string>
 }
 export interface MobileEvent { type: string; id?: string; session?: ChatSession; sessions?: ChatSession[]; data?: string; sequence?: number; error?: string; dictation?: DictationInfo; mutedChats?: string[] }
 let state: MobileState = { ready: false, authenticated: false, connected: false, error: '', sessions: [], agents: [], selectedId: localStorage.getItem('mrmak.mobile.selected') }
@@ -20,14 +20,14 @@ let socket: WebSocket | null = null, timer = 0, heartbeat = 0, handshake = 0, st
 let bootstrapAbort: AbortController | null = null, lastResume = 0, authRejected = false
 const update = (value: Partial<MobileState>) => { state = { ...state, ...value }; listeners.forEach(listener => listener()) }
 export function useMobile() { return useSyncExternalStore(listener => { listeners.add(listener); return () => listeners.delete(listener) }, () => state) }
-export class MobileError extends Error { status: number; constructor(message: string, status: number) { super(message); this.status = status } }
-export async function mobileApi<T = unknown>(route: string, data?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`/mobile/api${route}`, { method: data === undefined ? 'GET' : 'POST', credentials: 'same-origin', headers: data === undefined ? {} : { 'Content-Type': 'application/json' }, body: data === undefined ? undefined : JSON.stringify(data), signal: signal ? anySignal([signal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000) })
+export class MobileError extends Error { status: number; details?: OpenQuestion; constructor(message: string, status: number, details?: OpenQuestion) { super(message); this.status = status; this.details = details } }
+export async function mobileApi<T = unknown>(route: string, data?: unknown, signal?: AbortSignal, timeout = 25000): Promise<T> {
+  const response = await fetch(`/mobile/api${route}`, { method: data === undefined ? 'GET' : 'POST', credentials: 'same-origin', headers: data === undefined ? {} : { 'Content-Type': 'application/json' }, body: data === undefined ? undefined : JSON.stringify(data), signal: signal ? anySignal([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout) })
   const result = await response.json()
   if (signal?.aborted) throw new DOMException('Connection attempt cancelled', 'AbortError')
   if (!response.ok) {
     if (response.status === 401) { authRejected = true; update({ authenticated: false, connected: false }); socket?.close() }
-    throw new MobileError(result.error || 'Could not connect to your computer.', response.status)
+    throw new MobileError(result.error || 'Could not connect to your computer.', response.status, result.details)
   }
   return result
 }
@@ -77,7 +77,7 @@ export async function startMobile() {
   starting = true
   const version = connectionVersion, controller = new AbortController(); bootstrapAbort = controller
   try {
-    const initial = await mobileApi<Pick<MobileState, 'sessions' | 'agents' | 'device' | 'defaultAgent' | 'defaultBypass' | 'dictation' | 'mutedChats'>>('/bootstrap', undefined, anySignal([controller.signal, AbortSignal.timeout(8000)]))
+    const initial = await mobileApi<Pick<MobileState, 'sessions' | 'agents' | 'device' | 'defaultAgent' | 'defaultBypass' | 'dictation' | 'mutedChats' | 'computers' | 'projectColors'>>('/bootstrap', undefined, anySignal([controller.signal, AbortSignal.timeout(8000)]))
     if (version !== connectionVersion || controller.signal.aborted) return
     authRejected = false
     update({ ...initial, ready: true, authenticated: true, error: '', selectedId: initial.sessions.some(item => item.id === state.selectedId) ? state.selectedId : null })
@@ -106,7 +106,7 @@ export async function startMobile() {
     }, 5000)
   } catch (error) {
     if (version !== connectionVersion || controller.signal.aborted) return
-    update({ ready: true, connected: false, error: error instanceof MobileError && error.status === 401 ? '' : 'Your computer is unavailable. Keep Mr. Mak running and Tailscale connected.' })
+    update({ ready: true, connected: false, error: error instanceof MobileError && error.status === 401 ? '' : 'Your computer is unavailable. Keep Bruny running and Tailscale connected.' })
     if (!(error instanceof MobileError && error.status === 401)) reconnect()
   } finally { if (version === connectionVersion) { starting = false; bootstrapAbort = null } }
 }

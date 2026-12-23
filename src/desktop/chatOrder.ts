@@ -5,10 +5,10 @@ export const projectKey = (folder: string) => { const clean = folder.replace(/[\
 export const projectName = (folder: string) => folder.split(/[\\/]/).filter(Boolean).slice(-1)[0] || folder
 
 export const tabColors = [
-  { name: 'Rose', value: '#dba3bb' }, { name: 'Peach', value: '#dfa48b' },
-  { name: 'Gold', value: '#d7bd80' }, { name: 'Sage', value: '#a5bd91' },
-  { name: 'Mint', value: '#8cc8b4' }, { name: 'Sky', value: '#91b6da' },
-  { name: 'Lilac', value: '#b8a2d4' }, { name: 'Slate', value: '#a6afbc' },
+  { name: 'Rose', value: '#ff7fb0' }, { name: 'Peach', value: '#ff9a62' },
+  { name: 'Gold', value: '#ffc93f' }, { name: 'Sage', value: '#9ed84f' },
+  { name: 'Mint', value: '#3fdcb0' }, { name: 'Sky', value: '#57b4ff' },
+  { name: 'Lilac', value: '#b18cff' }, { name: 'Slate', value: '#a4b1cc' },
 ]
 
 function hash(text: string) {

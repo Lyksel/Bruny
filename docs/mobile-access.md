@@ -1,6 +1,6 @@
 # Mobile access
 
-Mobile access connects a phone to the agent chats running in Mr. Mak Desktop.
+Mobile access connects a phone to the agent chats running in Bruny Desktop.
 The computer keeps the CLI processes, their sign-ins and project files. The
 phone can read conversations, dictate drafts, send messages and images, resume a saved chat,
 start an installed agent, read Workspace reports and get a notification when a
@@ -10,7 +10,7 @@ chat finishes or waits for you.
 
 1. Install [Tailscale](https://tailscale.com/download) on your computer and phone.
    Sign in to the same Tailscale account on both and keep them connected.
-2. Open Mr. Mak **Chats** and select the **phone icon** in the top bar.
+2. Open Bruny **Chats** and select **Settings > Phone**.
 3. Choose **Enable & show QR code**. If Tailscale requests HTTPS permission,
    follow its [Serve setup](https://tailscale.com/docs/features/tailscale-serve)
    and try again. On Windows, Tailscale may require administrator permission
@@ -20,18 +20,24 @@ chat finishes or waits for you.
    select **Request connection**.
 5. Compare the six-digit confirmation code on both screens, then choose
    **Connect phone** in Chats. A QR code alone does not grant access.
-6. After connecting, tap Install when the browser makes installation available, or open Phone settings for Install Mr. Mak. Not now dismisses the invitation for this browser session; the settings button remains available. You can also use your browser’s Install app or Add to Home Screen menu (Safari’s Share menu on iPhone). If the installed
+6. After connecting, tap Install when the browser makes installation available, or open Phone settings for Install Bruny. Not now dismisses the invitation for this browser session; the settings button remains available. You can also use your browser’s Install app or Add to Home Screen menu (Safari’s Share menu on iPhone). If the installed
    web app asks to connect again, enter the eight-digit connection code shown
    under a fresh desktop QR code and confirm it on the computer.
 
-Every owner connects their own devices. Typed chat access needs no shared Mr. Mak
+Every owner connects their own devices. Typed chat access needs no shared Bruny
 server, public domain or new model API key. Existing CLI account limits still apply.
 The optional microphone button uses a separately billed transcription API.
-Mr. Mak configures a private Tailscale Serve route on an available HTTPS port
+Bruny configures a private Tailscale Serve route on an available HTTPS port
 between 8443 and 8446. It preserves existing routes and never enables Funnel.
 
 ## Using the phone
 
+- **Projects:** open chats sit under their project. Its **plus** starts a chat there at
+  once, with the agent, permissions and computer you used for that project last.
+- **New chat:** choose the project, the agent and **Where?**: your PC or one of your
+  [other computers](remote-computer.md). Computers that are off are gray.
+- **Questions:** if files are not committed, a computer cannot be reached or two
+  computers changed the same lines, the phone asks and you answer there.
 - **Active / History:** select a conversation. Pinned chats come first.
 - **Conversation:** recent user and assistant messages from Codex or Claude's
   local history. Tool output stays in the terminal. The view is bounded to the
@@ -69,7 +75,7 @@ waiting ("Waiting for you") on an OpenCode permission request or question, or on
 an error that stops a Claude Code or OpenCode turn. Permission prompts in the
 Claude Code and Codex terminals do not send a notification yet, and marking a
 chat unread by hand sends none. On iPhone, notifications are offered only to
-Mr. Mak opened from the Home Screen. Tapping a notification opens its chat. Each
+Bruny opened from the Home Screen. Tapping a notification opens its chat. Each
 chat has one notification, replaced by its next one; it shows the chat's name and
 that line, never its messages.
 
@@ -141,7 +147,7 @@ Each command is optional. It creates a separate environment under `.cache`,
 installs pinned Python packages and verifies the model files against SHA-256
 checksums. Whisper's model download is about 486 MB; the reading model and
 voices total about 142 MB, plus Python dependencies. Setup checks that the
-model can load on your computer. It does not restart Mr. Mak. Refresh Phone
+model can load on your computer. It does not restart Bruny. Refresh Phone
 settings afterward and select your provider. Windows PowerShell wrappers
 `setup-local-dictation.ps1` and `setup-local-read-aloud.ps1` call the same setup.
 Nothing is downloaded automatically by opening the app.
@@ -156,9 +162,7 @@ Test names and mixed-language phrases on your own microphone before relying on
 it. Optional `MRMAK_WHISPER_PYTHON` and `MRMAK_WHISPER_MODEL` point to an existing
 Python executable and downloaded model directory.
 
-To switch between Free and Paid, open the **phone icon at the top right**.
-On desktop this opens **Phone settings**, combining pairing, devices and
-speech-to-text. On mobile it opens the same provider choice alongside install
+To switch between Free and Paid, open **Settings > Speech** in Chats, or Phone settings on the phone.
 and disconnect controls. Desktop **Settings → Speech-to-text** also has it.
 Choose **Local Whisper · Free**, **OpenAI · Paid**, **OpenRouter · Paid**, or **Off**.
 The saved choice is shared by desktop and all paired phones, updates immediately,
@@ -193,19 +197,19 @@ selected cloud provider). Local transcription uses a temporary audio file on the
 computer and deletes it after the attempt; pending recordings stay in the
 recording device's browser storage.
 Your phone keyboard's microphone remains an alternative without configuring
-Mr. Mak's transcription service.
+Bruny's transcription service.
 
 ## Connections and delivery
 
-Keep the computer awake, online and running Mr. Mak. Minimizing or hiding its
-windows is fine. Quitting Mr. Mak or letting the computer sleep makes it
+Keep the computer awake, online and running Bruny. Minimizing or hiding its
+windows is fine. Quitting Bruny or letting the computer sleep makes it
 unavailable; closing the phone does not stop agents.
 
-After a restart, open Mr. Mak on the computer and the same mobile shortcut on
+After a restart, open Bruny on the computer and the same mobile shortcut on
 the phone. The saved pairing is reused. Tailscale must be connected on both
-devices; opening Mr. Mak restores its private route. If Tailscale was not ready
-when Mr. Mak started, enable mobile access again from the phone panel in Chats.
-Mr. Mak does not add itself to operating-system startup automatically.
+devices; opening Bruny restores its private route. If Tailscale was not ready
+when Bruny started, enable mobile access again in **Settings > Phone**.
+Bruny does not add itself to operating-system startup automatically.
 On Android, use the system's Always-on VPN option for Tailscale if you want it
 to start with the phone; some devices also need background autostart permission.
 See [Android VPN settings](https://developer.android.com/develop/connectivity/vpn#always-on)
@@ -218,7 +222,7 @@ agent accepted or completed the task. If delivery is uncertain, inspect the
 terminal before unlocking the draft for a new attempt. Unsynchronised terminal
 keystrokes should be entered from one device at a time.
 
-The phone button in Chats shows connected and paired devices. **Disconnect**
+**Settings > Phone** in Chats shows connected and paired devices. **Disconnect**
 revokes a device and closes its connections. **Turn off mobile access** stops
 the mobile surface without stopping agent chats; paired devices can reconnect
 when it is enabled again. Pairing codes expire after five minutes. A device's

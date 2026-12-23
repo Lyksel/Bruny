@@ -142,9 +142,9 @@ export async function folderMap(folder, { maxFiles = 40000, maxMs = 4000 } = {})
 // The files an agent read and wrote, newest last, from its transcript records.
 // Claude names them in its tools; Codex names the files its patches change.
 const READS = new Set(['Read', 'NotebookRead']), WRITES = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
-export function fileActivity(records, agent, cwd) {
+export function fileActivity(records, agent, cwd, locate = file => file) {
   const events = [];
-  const add = (file, kind, at) => { if (typeof file === 'string' && file.trim() && file.length < 1000) events.push({ path: path.resolve(cwd, file.trim()), kind, at: at || '' }); };
+  const add = (file, kind, at) => { if (typeof file === 'string' && file.trim() && file.length < 1000) events.push({ path: path.resolve(cwd, locate(file.trim())), kind, at: at || '' }); };
   for (const record of records) {
     if (record.isSidechain) continue;
     if (agent === 'claude') for (const part of Array.isArray(record.message?.content) ? record.message.content : []) {

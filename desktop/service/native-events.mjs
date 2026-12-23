@@ -116,4 +116,7 @@ export async function claudeTranscript(cwd, nativeId) {
   return path.join(root, spellings.at(-1).replace(/[^a-zA-Z0-9]/g, '-'), `${nativeId}.jsonl`);
 }
 
+// A chat on another computer has a local copy of its transcript (remote.mjs).
+export const claudeChatFile = async (session, nativeId = session.nativeId) => session.remote ? path.join(session.mirrorDir, `${nativeId}.jsonl`) : claudeTranscript(session.cwd, nativeId);
+
 export { codexTranscript } from './codex-history.mjs';

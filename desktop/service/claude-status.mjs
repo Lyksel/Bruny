@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { isWindows, resolveCommand } from './platform.mjs';
 
 // Claude Code reports the live model and effort of a chat only to a status line
-// command (https://code.claude.com/docs/en/statusline). Mr. Mak starts each Claude
+// command (https://code.claude.com/docs/en/statusline). Bruny starts each Claude
 // chat with claude-statusline.mjs as that command and reads what it saved, so the
 // footer's model menu shows a /model or /effort typed in the terminal too. The rest
 // of the CLI's configuration is untouched, and a status line the person set up
@@ -35,7 +35,7 @@ export function reporterCommand(file, { env = process.env, node = process.execPa
   return `& '${program}' '${script}' '${target}'`;
 }
 
-// A status line from managed, user or project settings: Mr. Mak's --settings would
+// A status line from managed, user or project settings: Bruny's --settings would
 // replace it, so the chat then starts without one and the footer reads the model
 // from the transcript and the applied choice instead.
 async function ownStatusLine(cwd, env) {

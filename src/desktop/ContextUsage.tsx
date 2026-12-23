@@ -13,7 +13,7 @@ export default function ContextUsage({ session, connected }: { session: ChatSess
     : usage?.reason === 'unavailable' || !['codex', 'claude', 'opencode', 'antigravity'].includes(session.agent) ? 'Unavailable'
     : usage?.reason === 'compacted' ? 'Unknown · waiting after compact'
     : limit !== null ? `Unknown · limit ${number.format(limit)} tokens`
-    : 'Unknown · waiting for native data'
+    : 'Unknown until the first answer'
   const label = estimatedLimit && connected ? `${detail} · estimated limit` : detail
   const title = [
     'Latest reported context occupancy. This is not cumulative token consumption.',

@@ -2,6 +2,7 @@ import path from 'node:path';
 import { open, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { secret } from './util.mjs';
+import { localPath } from './remote.mjs';
 
 const MAX_BYTES = 25 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 512 * 1024 * 1024;
@@ -83,7 +84,7 @@ export class ConversationMedia {
           const key = createHash('sha256').update(`${deviceId}:${session.id}:${reference}`).digest('hex');
           let existing = [...this.grants].find(([, grant]) => grant.key === key);
           if (!existing) {
-            const source = await this.source(reference, session.cwd);
+            const source = await this.source(localPath(session, reference), session.cwd);
             const token = secret(); this.grants.set(token, { ...source, key, sessionId: session.id, deviceId, expires: Date.now() + 10 * 60 * 1000 });
             existing = [token, this.grants.get(token)];
           }

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { DesktopState, Preview, ServiceEvent } from './types'
+import type { DesktopState, OpenQuestion, Preview, ServiceEvent } from './types'
 import { anySignal } from '../lib/abort'
 
 const params = new URLSearchParams(window.location.search)
@@ -33,6 +33,11 @@ export const dismissError = () => update({ error: null })
 export const reportError = (error: unknown) => update({ error: error instanceof Error ? error.message : String(error) })
 export const contentUrl = (relative: string) => isDesktop ? `${state.contentBase}${relative}` : relative
 
+/** A refused request; `details` holds a question for the person, when there is one. */
+export class ApiError extends Error {
+  details?: OpenQuestion
+  constructor(message: string, details?: OpenQuestion) { super(message); this.details = details }
+}
 export async function api<T>(path: string, data?: unknown, method?: string, options: { keepalive?: boolean } = {}): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...options,
@@ -41,7 +46,7 @@ export async function api<T>(path: string, data?: unknown, method?: string, opti
     body: data === undefined ? undefined : JSON.stringify(data),
   })
   const value = await response.json()
-  if (!response.ok) throw new Error(value.error || `Request failed (${response.status})`)
+  if (!response.ok) throw new ApiError(value.error || `Request failed (${response.status})`, value.details)
   return value as T
 }
 export function pickFiles(): Promise<string[]> {
@@ -124,6 +129,7 @@ function connect() {
       update({ operations: [...state.operations.filter(item => item.id !== operation.id), operation].slice(-50) })
     }
     if (event.type === 'settings' && event.settings) update({ settings: event.settings })
+    if (event.type === 'remote' && event.remote) update({ remote: event.remote })
     if (event.type === 'notice' && event.notice) update({ notices: [...state.notices, event.notice].slice(-100) })
     if (event.type === 'voice-owner') update({ voice: { ...state.voice, owner: event.owner || null } })
     if (event.type === 'navigate') {

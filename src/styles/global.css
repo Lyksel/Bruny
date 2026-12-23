@@ -117,7 +117,7 @@ button:focus-visible {
   border-color: rgba(240, 160, 176, 0.45);
 }
 
-/* the floating Mr. Mak nose that brings the menu back — only when collapsed */
+/* the floating Bruny nose that brings the menu back — only when collapsed */
 .sidebar-reopen {
   position: absolute;
   top: 8px;
@@ -309,10 +309,10 @@ button:focus-visible {
   background: var(--text-muted);
 }
 .status-dot.active {
-  background: var(--purple);
-  box-shadow: 0 0 8px rgba(183, 148, 244, 0.6);
+  background: var(--green);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--green) 55%, transparent);
 }
-.status-dot.done { background: var(--green); }
+.status-dot.done { background: var(--blue); }
 .status-dot.archived { background: var(--text-muted); }
 
 .sidebar-archive-toggle {
@@ -758,7 +758,7 @@ button:focus-visible {
   transform: none;
 }
 
-/* ─── Mr. Mak logo container ─── */
+/* ─── Bruny logo container ─── */
 .mak-logo { flex-shrink: 0; }
 
 /* ─── Scrollbars ─── */

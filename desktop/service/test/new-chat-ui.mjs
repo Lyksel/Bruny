@@ -94,10 +94,14 @@ try {
   assert.equal(await dialog.locator('.desk-check').count(), 0, 'the terminal has no permission prompt to bypass');
   // A click outside closes the list.
   await trigger.click(); await list.waitFor();
-  await dialog.locator('.new-chat-name').click();
+  const size = await dialog.boundingBox(); await dialog.click({ position: { x: size.width / 2, y: size.height - 8 } });
   await list.waitFor({ state: 'detached' });
+  // The project is a question of its own; its folder can still be typed.
+  await dialog.locator('.new-chat-project > summary').click();
+  await dialog.getByLabel('Working folder').waitFor();
+  await dialog.locator('.new-chat-project > summary').click();
   await dialog.locator('.new-chat-advanced > summary').click();
-  await dialog.locator('select[aria-label="Group"]').waitFor();
+  await dialog.locator('select[aria-label="Project tabs"]').waitFor();
   for (const theme of ['dark', 'light']) {
     await fetch(`${service.origin}/api/settings`, { method: 'POST', headers: { Authorization: `Bearer ${service.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ chatTheme: theme }) });
     await page.waitForTimeout(300);

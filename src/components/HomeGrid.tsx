@@ -1,5 +1,5 @@
 import type { WorkspaceEntity } from '../types'
-import { categoryIcon } from '../lib/categories'
+import { categoryIcon, categoryStyle } from '../lib/categories'
 import MakCard from './MakCard'
 import MakLogo from './MakLogo'
 
@@ -14,10 +14,10 @@ interface HomeGridProps {
 
 function greeting(): string {
   const h = new Date().getHours()
-  if (h < 5) return 'Burning the midnight oil, sir?'
-  if (h < 12) return 'Good morning, sir.'
-  if (h < 18) return 'Good day, sir.'
-  return 'Good evening, sir.'
+  if (h < 5) return 'Still awake?'
+  if (h < 12) return 'Good morning!'
+  if (h < 18) return 'Good day!'
+  return 'Good evening!'
 }
 
 export default function HomeGrid({
@@ -39,8 +39,7 @@ export default function HomeGrid({
         <div>
           <h1 className="home-title">{greeting()}</h1>
           <p className="home-sub">
-            <b>{activeCount}</b> active · <b>{entities.length}</b> entities ·{' '}
-            <b>{categoryCount}</b> categories
+            <b>{entities.length}</b> cards, <b>{activeCount}</b> active, in <b>{categoryCount}</b> categories
             {offline && <span className="home-offline"> · workspace.json unreachable</span>}
           </p>
         </div>
@@ -56,7 +55,7 @@ export default function HomeGrid({
       {pinned.length > 0 && (
         <section className="home-section">
           <div className="section-head">
-            <span className="section-title">{'\u{1F4CC}'} pinned</span>
+            <span className="section-title">{'\u{1F4CC}'} Pinned</span>
             <span className="section-count">{pinned.length}</span>
           </div>
           <div className="card-grid">
@@ -68,10 +67,10 @@ export default function HomeGrid({
       )}
 
       {[...grouped.entries()].map(([cat, list]) => (
-        <section key={cat} className="home-section">
+        <section key={cat} className="home-section" style={categoryStyle(cat)}>
           <div className="section-head">
             <span className="section-title">
-              {categoryIcon(cat)} {cat.replace(/-/g, ' ')}
+              {categoryIcon(cat)} {(cat[0] || '').toUpperCase() + cat.slice(1).replace(/-/g, ' ')}
             </span>
             <span className="section-count">{list.length}</span>
           </div>
@@ -86,8 +85,8 @@ export default function HomeGrid({
       {shown === 0 && !searching && (
         <div className="home-empty">
           {offline
-            ? 'Could not load workspace.json — is the public/workspace link in place? Run npm run dev again, sir.'
-            : 'Nothing here yet. New work will appear as cards, sir.'}
+            ? 'Could not load workspace.json — is the public/workspace link in place? Run npm run dev again.'
+            : 'Nothing here yet. New work will appear as cards.'}
         </div>
       )}
     </div>

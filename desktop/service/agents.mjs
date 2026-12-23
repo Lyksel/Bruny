@@ -38,7 +38,7 @@ export function codexBinary(env = process.env) {
   if (!isWindows) {
     const executable = commandPath('codex', env);
     if (executable) return { file: executable, args: [] };
-    throw new Error('Codex CLI is not installed. Install it and sign in once to use Mr. Mak.');
+    throw new Error('Codex CLI is not installed. Install it and sign in once to use Bruny.');
   }
   const npmRoot = path.join(env.APPDATA || '', 'npm', 'node_modules', '@openai');
   const triple = process.arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc';
@@ -53,7 +53,7 @@ export function codexBinary(env = process.env) {
   if (existsSync(js)) return { file: process.execPath, args: [js] };
   const executable = commandPath('codex', env);
   if (executable && !/\.(cmd|bat|ps1)$/i.test(executable)) return { file: executable, args: [] };
-  throw new Error('Codex CLI is not installed. Install it and sign in once to use Mr. Mak.');
+  throw new Error('Codex CLI is not installed. Install it and sign in once to use Bruny.');
 }
 
 // Conversation IDs become CLI arguments. One shaped like an option would be
@@ -88,15 +88,25 @@ export function codexSupportsNoDaemon(env = process.env) {
   return codexHelp.get(key);
 }
 
-export function terminalCommand(agent, { bypass = false, resumeId, nativeId, effort, model, settings, opencodeMajor = 1, antigravityLog, initialPrompt, readDir, noDaemon = false } = {}) {
-  if (!AGENTS.some(item => item.id === agent)) throw new Error('Unknown agent');
-  resumeId = nativeConversationId(resumeId); nativeId = nativeConversationId(nativeId);
-  initialPrompt = initialPromptArgument(initialPrompt);
-  if (initialPrompt && (resumeId || !['codex', 'claude'].includes(agent))) throw new Error('Only a new Codex or Claude chat can start with a message.');
-  if (readDir != null && (typeof readDir !== 'string' || !path.isAbsolute(readDir) || /[\x00-\x1f]/.test(readDir))) throw new Error('Choose an absolute folder.');
-  const command = agent === 'shell' ? shellCommand() : { file: commandPath(AGENTS.find(item => item.id === agent).command), args: [] };
-  if (!command || !command.file) throw new Error(`${agent} is not installed on this computer`);
-  if (agent === 'shell' && (path.isAbsolute(command.file) ? !existsSync(command.file) : !commandPath(command.file))) throw new Error('The local shell is not available on this computer');
+// Claude Code's options, shared by a local chat and one on another computer.
+export function claudeArguments({ initialPrompt, resumeId, nativeId, bypass, effort, model, settings, readDir } = {}) {
+  resumeId = nativeConversationId(resumeId); nativeId = nativeConversationId(nativeId); initialPrompt = initialPromptArgument(initialPrompt);
+  const args = [];
+  // The prompt comes first: --add-dir takes every following argument.
+  if (initialPrompt) args.push(initialPrompt);
+  if (resumeId) args.push('--resume', resumeId);
+  else if (nativeId) args.push('--session-id', nativeId);
+  if (bypass) args.push('--dangerously-skip-permissions');
+  if (effort) args.push('--effort', effort);
+  // The model chosen in the chat footer, and the status line that reports the live model and effort.
+  if (model) { if (!/^[a-z0-9][a-z0-9.\-[\]]{0,80}$/i.test(model)) throw new Error('Choose one of the listed models.'); args.push('--model', model); }
+  if (settings) args.push('--settings', settings);
+  if (readDir) args.push('--add-dir', readDir);
+  return args;
+}
+
+// Each CLI's own options, for a chat here and on another computer. Values are checked by terminalCommand.
+export function agentArguments(agent, { bypass, resumeId, nativeId, effort, model, settings, opencodeMajor = 1, antigravityLog, initialPrompt, readDir, noDaemon } = {}) {
   const args = [];
   if (agent === 'codex') {
     if (resumeId) args.push('resume', resumeId);
@@ -110,16 +120,7 @@ export function terminalCommand(agent, { bypass = false, resumeId, nativeId, eff
     // Codex reads outside its working folder by default.
     if (initialPrompt) args.push(initialPrompt);
   } else if (agent === 'claude') {
-    // The prompt comes first: --add-dir takes every following argument.
-    if (initialPrompt) args.push(initialPrompt);
-    if (resumeId) args.push('--resume', resumeId);
-    else if (nativeId) args.push('--session-id', nativeId);
-    if (bypass) args.push('--dangerously-skip-permissions');
-    if (effort) args.push('--effort', effort);
-    // The model chosen in the chat footer, and the status line that reports the live model and effort.
-    if (model) { if (!/^[a-z0-9][a-z0-9.\-[\]]{0,80}$/i.test(model)) throw new Error('Choose one of the listed models.'); args.push('--model', model); }
-    if (settings) args.push('--settings', settings);
-    if (readDir) args.push('--add-dir', readDir);
+    args.push(...claudeArguments({ initialPrompt, resumeId, nativeId, bypass, effort, model, settings, readDir }));
   } else if (agent === 'antigravity') {
     if (resumeId && !validAntigravityId(resumeId)) throw new Error('Use the Antigravity conversation UUID from its /resume picker.');
     if (resumeId) args.push('--conversation', resumeId);
@@ -135,6 +136,19 @@ export function terminalCommand(agent, { bypass = false, resumeId, nativeId, eff
     if (resumeId) args.push('--session', resumeId);
     if (bypass) args.push('--auto');
   }
+  return args;
+}
+
+export function terminalCommand(agent, { bypass = false, resumeId, nativeId, effort, model, settings, opencodeMajor = 1, antigravityLog, initialPrompt, readDir, noDaemon = false } = {}) {
+  if (!AGENTS.some(item => item.id === agent)) throw new Error('Unknown agent');
+  resumeId = nativeConversationId(resumeId); nativeId = nativeConversationId(nativeId);
+  initialPrompt = initialPromptArgument(initialPrompt);
+  if (initialPrompt && (resumeId || !['codex', 'claude'].includes(agent))) throw new Error('Only a new Codex or Claude chat can start with a message.');
+  if (readDir != null && (typeof readDir !== 'string' || !path.isAbsolute(readDir) || /[\x00-\x1f]/.test(readDir))) throw new Error('Choose an absolute folder.');
+  const command = agent === 'shell' ? shellCommand() : { file: commandPath(AGENTS.find(item => item.id === agent).command), args: [] };
+  if (!command || !command.file) throw new Error(`${agent} is not installed on this computer`);
+  if (agent === 'shell' && (path.isAbsolute(command.file) ? !existsSync(command.file) : !commandPath(command.file))) throw new Error('The local shell is not available on this computer');
+  const args = agentArguments(agent, { bypass, resumeId, nativeId, effort, model, settings, opencodeMajor, antigravityLog, initialPrompt, readDir, noDaemon });
   if (!isWindows || agent === 'shell') return { file: command.file || command, args: [...(command.args || []), ...args] };
   // No -NoExit: stale coordinator input cannot become shell commands after the agent exits.
   return wrapCommand(command.file, [...(command.args || []), ...args]);

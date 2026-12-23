@@ -71,7 +71,7 @@ test('legacy project groups retain saved project order, chat IDs, preferences an
 
 test('project grouping separates same-named folders, preserves closed chats and pinning, and requires authentication',async()=>{
   const a=path.resolve('.cache/A/Game'),b=path.resolve('.cache/B/Game');
-  const repo=await fixture({},[tab('One',a,0),tab('Two',b,1),tab('Three',a,2),tab('Pinned',b,3,{pinned:true}),tab('History',path.resolve('.cache/C/Game'),4,{open:false,group:'Archive'})]);
+  const repo=await fixture({autoGroupTabs:false},[tab('One',a,0),tab('Two',b,1),tab('Three',a,2),tab('Pinned',b,3,{pinned:true}),tab('History',path.resolve('.cache/C/Game'),4,{open:false,group:'Archive'})]);
   const app=await service(repo);
   try {
     const request=headers=>fetch(app.origin+'/api/groups/by-project',{method:'POST',headers});
@@ -95,4 +95,39 @@ test('project grouping separates same-named folders, preserves closed chats and 
     assert.deepEqual(app.sessions.active().map(x=>x.id),ids);
     assert.equal(app.sessions.get('One').group,first);assert.equal(app.sessions.get('Two').group,second);
   } finally {await app.close();}
+});
+
+test('tabs join their project by default, chosen groups stay, and turning it off is kept', async () => {
+  const game = path.resolve('.cache/Auto/Game'), tools = path.resolve('.cache/Auto/Tools');
+  await mkdir(game, { recursive: true }); await mkdir(tools, { recursive: true });
+  const repo = await fixture({ defaultAgent: 'shell' }, [
+    tab('Loose', game, 0), tab('Chosen', tools, 1, { group: 'Workshop' }), tab('Closed', game, 2, { open: false }),
+  ]);
+  let app = await service(repo);
+  const saved = async () => JSON.parse(await readFile(path.join(repo, '.mrmak/settings.json'), 'utf8'));
+  try {
+    assert.equal(app.sessions.get('Loose').group, 'Game', 'an old loose tab joins its project once');
+    assert.equal(app.sessions.get('Chosen').group, 'Workshop');
+    assert.equal(app.sessions.get('Closed').group, null, 'History is left alone');
+    assert.equal((await saved()).autoGroupTabs, true);
+
+    const launch = app.sessions.launch; app.sessions.launch = async session => { session.status = 'running'; };
+    const make = options => app.sessions.create({ agent: 'shell', ...options });
+    assert.equal((await make({ cwd: game })).group, 'Game');
+    assert.equal((await make({ cwd: tools })).group, 'Workshop', 'the name the project already uses');
+    assert.equal((await make({ cwd: game, group: null })).group, null, 'No group is respected');
+    assert.equal((await make({ cwd: game, group: 'Ideas' })).group, 'Ideas');
+    app.sessions.launch = launch;
+
+    // Taken out of its group, a tab stays out after a restart.
+    await app.sessions.assign('Loose', null);
+    await app.close(); app = await service(repo);
+    assert.equal(app.sessions.get('Loose').group, null);
+
+    const toggle = () => fetch(app.origin + '/api/groups/by-project', { method: 'POST', headers: { Authorization: `Bearer ${app.token}` } });
+    await toggle(); assert.equal((await saved()).autoGroupTabs, true);
+    await toggle(); assert.equal((await saved()).autoGroupTabs, false);
+    app.sessions.launch = async session => { session.status = 'running'; };
+    assert.equal((await app.sessions.create({ agent: 'shell', cwd: game })).group, null, 'off means new tabs stay loose');
+  } finally { await app.close(); }
 });
