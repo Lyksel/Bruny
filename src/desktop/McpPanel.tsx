@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from './client'
+import { api, useDesktopPart } from './client'
 import { AgentLogo, Icon } from './Icons'
-import type { AgentId } from './types'
+import type { AgentId, ChatSession } from './types'
+import { projectKey, projectName } from './chatOrder'
 import './mcp.css'
 import { fileManager } from './platform'
 
@@ -17,7 +18,10 @@ const scopes: Record<string, string> = { project: 'Project', local: 'Project · 
 const stateLabel: Record<string, string> = { configured: 'Enabled', disabled: 'Disabled', managed: 'Host managed', 'missing-env': 'Needs setup', 'missing-command': 'Not installed', approval: 'Needs approval' }
 const checkLabel: Record<string, string> = { available: 'Available', 'agent-auth': 'Check login in agent', timeout: 'Timed out', unavailable: 'Not reachable' }
 
-export default function McpPanel({ onClose }: { onClose: () => void }) {
+/** The servers the agents load for the project of the open chat, or for the Bruny folder without one. */
+export default function McpPanel({ session }: { session?: ChatSession }) {
+  const repo = useDesktopPart(state => state.repo), folder = session?.cwd || repo
+  const scopeQuery = session ? `?session=${encodeURIComponent(session.id)}` : '', sessionId = session?.id
   const [inventory, setInventory] = useState<Inventory | null>(null)
   const [client, setClient] = useState('all')
   const [scope, setScope] = useState('all')
@@ -29,9 +33,9 @@ export default function McpPanel({ onClose }: { onClose: () => void }) {
   const invalidate = useCallback(() => { generation.current++ }, [])
   const refresh = useCallback(async () => {
     const request = ++generation.current
-    try { const result = await api<Inventory>('/mcp'); if (request === generation.current) { setInventory(result); setError('') } }
+    try { const result = await api<Inventory>(`/mcp${scopeQuery}`); if (request === generation.current) { setInventory(result); setError('') } }
     catch (error) { if (request === generation.current) setError(error instanceof Error ? error.message : String(error)) }
-  }, [])
+  }, [scopeQuery])
   useEffect(() => {
     void Promise.resolve().then(refresh); const onFocus = () => { void refresh() }; window.addEventListener('focus', onFocus)
     const timer = window.setInterval(onFocus, 30000)
@@ -39,18 +43,19 @@ export default function McpPanel({ onClose }: { onClose: () => void }) {
   }, [refresh, invalidate])
   const check = async (server: Server) => {
     setBusy(value => new Set([...value, server.id])); setError('')
-    try { await api('/mcp/check', { id: server.id }); await refresh() }
+    try { await api('/mcp/check', { id: server.id, session: sessionId }); await refresh() }
     catch (error) { setError(error instanceof Error ? error.message : String(error)) }
     finally { setBusy(value => { const next = new Set(value); next.delete(server.id); return next }) }
   }
   const visible = (inventory?.servers || []).filter(server => (client === 'all' || server.client === client)
     && (scope === 'all' || (scope === 'project' ? ['project', 'local'].includes(server.scope) : server.scope === scope))
     && `${server.name} ${server.endpoint} ${server.plugin || ''}`.toLowerCase().includes(query.toLowerCase()))
-  return <div className="files-panel mcp-panel"><header><h2>MCP</h2><div>
+  return <section className="mcp-panel"><header><h3>MCP</h3>
     <button className="desk-icon" onClick={() => void refresh()} title="Refresh MCP configurations" aria-label="Refresh MCP configurations"><Icon name="refresh" size={15} /></button>
-    <button className="desk-icon" onClick={onClose} aria-label="Close MCP"><Icon name="close" size={17} /></button>
-  </div></header>
-    <div className="mcp-summary"><strong>{inventory ? `${inventory.servers.filter(server => server.enabled).length} enabled connections` : 'Reading configurations…'}</strong><p>Tools available to your agents. Check a server to see whether it responds now.</p></div>
+  </header>
+    <p>MCP servers give your agents extra tools. Every chat loads them by itself, with or without Workspace. Shown here: servers for all projects, and those of <strong title={folder}>{projectName(folder)}</strong>{projectKey(folder) === projectKey(repo) ? '' : ', the project of the open chat'}.</p>
+    {session?.remote && <p className="mcp-note">This chat runs on {session.remote.host}. It loads the servers set up there; this list is from this computer.</p>}
+    <div className="mcp-summary"><strong>{inventory ? `${inventory.servers.filter(server => server.enabled).length} enabled connections` : 'Reading configurations…'}</strong><p>Check a server to see whether it responds now.</p></div>
     <div className="mcp-filters"><label>Agent<select aria-label="Filter MCP by agent" value={client} onChange={event => setClient(event.target.value)}><option value="all">All agents</option>{Object.entries(clients).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label><label>Stored in<select aria-label="Filter MCP by scope" value={scope} onChange={event => setScope(event.target.value)}><option value="all">All locations</option><option value="project">This project</option><option value="global">Global</option><option value="plugin">Plugins</option></select></label></div>
     <div className="file-filter"><Icon name="search" size={14} /><input aria-label="Find MCP" placeholder="Find a server…" value={query} onChange={event => setQuery(event.target.value)} /></div>
     <div className="mcp-scroll">
@@ -72,9 +77,9 @@ export default function McpPanel({ onClose }: { onClose: () => void }) {
         {server.connection?.status === 'unavailable' && <p className="mcp-note">The server did not complete the MCP handshake. A local companion app may need to be running.</p>}
         <details className="mcp-sources"><summary>Configuration{server.sources.length > 1 ? ` · ${server.sources.length} locations` : ''}</summary>{server.sources.map(source => <div key={source.path}><span>{scopes[source.scope] || source.scope}{source.effective ? ' · effective source' : ' · lower priority'}</span><code>{source.path}</code><button onClick={() => api('/reveal', { path: source.path }).catch(error => setError(String(error.message || error)))}>Show in {fileManager} <Icon name="external" size={12} /></button></div>)}{server.credentialNames.length > 0 && <p>Credentials are hidden.</p>}</details>
       </article>)}
-      {inventory && !visible.length && <p className="mcp-empty">No MCP servers match these filters.</p>}
+      {inventory && !visible.length && <p className="mcp-empty">{inventory.servers.length ? 'No MCP servers match these filters.' : 'No MCP servers are set up yet. Add one in the agent itself, for example with “claude mcp add” or “codex mcp add”. It appears here afterwards.'}</p>}
       {inventory && (client === 'all' || client === 'claude') && (scope === 'all' || scope === 'global') && <p className="mcp-note mcp-connectors">Claude Code can also load claude.ai connectors (such as Gmail or Notion) from a signed-in Claude account. They are not stored on this computer, so they are not listed here; run /mcp in a Claude chat to see them.</p>}
     </div>
     <footer className="mcp-footer"><p>Enabled means configured. A check opens its own temporary connection; each chat keeps its own MCP session. Desktop app connectors are managed by their host.</p><button onClick={() => { navigator.clipboard.writeText('/mcp').then(() => setCopied(true)).catch(error => setError(String(error.message || error))) }}>{copied ? 'Copied /mcp' : 'Copy /mcp for chat status'}</button></footer>
-  </div>
+  </section>
 }

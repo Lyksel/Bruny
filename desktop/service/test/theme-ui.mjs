@@ -61,7 +61,7 @@ try {
   const mountId = await report().locator('html').evaluate(() => window.mountId);
   await report().getByRole('textbox', { name: 'Keep my draft' }).fill('Keep this edit');
   await report().locator('body').evaluate(() => scrollTo(0, 400));
-  await page.getByRole('button', { name: 'Toggle settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Workspace theme', { exact: true }).selectOption('light');
   await expect(page.locator('html')).toHaveAttribute('data-workspace-theme', 'light');
   await expect(second.locator('html')).toHaveAttribute('data-workspace-theme', 'light');
@@ -147,7 +147,7 @@ try {
   await page.locator('.file-preview').getByRole('button', { name: 'Edit', exact: true }).click();
   assert.equal(await page.locator('.markdown-editor').evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(255, 255, 255)');
   await page.getByRole('button', { name: 'Close file preview', exact: true }).click();
-  await page.getByRole('button', { name: 'Toggle settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Workspace theme', { exact: true }).selectOption('system');
   await expect(page.locator('html')).toHaveAttribute('data-workspace-theme', 'dark');
   await page.bringToFront();

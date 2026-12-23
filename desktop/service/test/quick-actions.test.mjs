@@ -31,7 +31,7 @@ test('direct card actions and date lookups bypass the model and never open worke
   const { repo, service, request, events } = await fixture();
   try {
     const open = await request('open', 'Открой карточку Animation Review'); assert.equal(open.route, 'direct'); assert.equal(open.status, 'completed');
-    assert.ok(events.some(event => event.type === 'window' && event.window === 'workspace'));
+    assert.ok(events.some(event => event.type === 'window' && event.window === 'chats'));
     const archive = await request('archive', 'Архивируй эту карточку'); assert.equal(archive.status, 'completed');
     let registry = JSON.parse(await readFile(path.join(repo, 'workspace', 'workspace.json'), 'utf8'));
     assert.equal(registry.entities[0].status, 'archived'); assert.equal(registry.entities[0].extra, 'preserve me'); assert.equal(registry.extraRoot, true); assert.equal(registry.entities[1].status, 'done');

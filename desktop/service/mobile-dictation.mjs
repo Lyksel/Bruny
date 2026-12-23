@@ -82,7 +82,7 @@ export class MobileDictation {
     const rate = this.rates.get(deviceId) || { at: now, count: 0 };
     if (rate.count >= 6) fail('Please wait a minute before transcribing another recording.', 429);
     const config = await this.config();
-    if (config.provider === 'local' && !await this.localStatus(config.local)) fail('Local Whisper is not installed. Run the local dictation setup on your computer.', 503);
+    if (config.provider === 'local' && !await this.localStatus(config.local)) fail('Local Whisper is not set up. Open Settings, Speech in Bruny on your computer and choose Set up.', 503);
     if (config.provider !== 'local' && !config.key) fail('Voice input needs OPENROUTER_API_KEY or OPENAI_API_KEY in the computer workspace .env. Your keyboard microphone still works.', 503);
     // Recheck after the asynchronous config read, before reserving a paid request.
     if (!authorized() || this.closed) fail('This phone is disconnected.', 401);

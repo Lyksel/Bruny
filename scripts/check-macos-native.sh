@@ -82,12 +82,12 @@ w=$(windows); [[ "$w" == *Chats* && "$w" == *Workspace* ]] && ok "Dock reopen re
 # Global recall shortcut: enable, hide, press ⌃⌥⌘Space from Finder, restore the setting.
 pref="$HOME/Library/Application Support/com.mrmak.workspace/windows-key.json"
 was=$(cat "$pref" 2>/dev/null || echo false)
-# The toggle lives in Workspace › Settings (rail checkbox "Toggle settings").
+# The toggle lives in Settings › Appearance; Workspace's rail opens Settings.
 press() { as "set w to first window whose name ends with \"— Workspace\"
   set es to entire contents of w
   repeat with e in es
     try
-      if role of e is \"AXCheckBox\" and ((description of e) & \" \" & (title of e)) contains \"$1\" and (\"${2:-}\" is \"\" or (value of e as text) is \"${2:-}\") then
+      if role of e is \"${3:-AXCheckBox}\" and ((description of e) & \" \" & (title of e)) contains \"$1\" and (\"${2:-}\" is \"\" or (value of e as text) is \"${2:-}\") then
         perform action \"AXPress\" of e
         return \"pressed\"
       end if
@@ -95,7 +95,7 @@ press() { as "set w to first window whose name ends with \"— Workspace\"
   end repeat
   return \"not found\""; }
 toggle() { r=$(press "shows Bruny"); [ "$r" = pressed ] && { echo pressed; return; }
-  [ "$(press "Toggle settings" 0)" = pressed ] && opened_settings=1; sleep 0.8; press "shows Bruny"; }
+  [ "$(press "Settings" "" AXButton)" = pressed ] && opened_settings=1; sleep 0.8; press "Appearance" "" AXButton >/dev/null; sleep 0.4; press "shows Bruny"; }
 if [ "$was" != true ]; then t=$(toggle); sleep 0.8; fi
 if [ "$(cat "$pref" 2>/dev/null)" = true ]; then
   for i in 1 2; do as 'click (first button of window 1 whose subrole is "AXCloseButton")' >/dev/null; sleep 0.5; done
@@ -106,8 +106,8 @@ if [ "$(cat "$pref" 2>/dev/null)" = true ]; then
   else skp "⌃⌥⌘Space" "focus:$(front)"; open -a "$APP"; fi
   [ "$was" != true ] && { toggle >/dev/null; sleep 0.8; }
   [ "$(cat "$pref")" = "$was" ] && ok "recall shortcut setting restored ($was)" || bad "restore recall setting" "$(cat "$pref")"
-  [ -n "${opened_settings:-}" ] && press "Toggle settings" 1 >/dev/null
-else skp "⌃⌥⌘Space" "could not enable it (Settings toggle: ${t:-n/a}; open Workspace › Settings once)"; fi
+  [ -n "${opened_settings:-}" ] && press "Close settings" "" AXButton >/dev/null
+else skp "⌃⌥⌘Space" "could not enable it (Settings toggle: ${t:-n/a}; open Settings › Appearance once)"; fi
 
 echo "== $pass passed, $fail failed, $skip skipped"
 exit $((fail>0))

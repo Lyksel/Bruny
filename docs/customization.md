@@ -2,8 +2,8 @@
 
 ## Change in Settings
 
-Use the right-hand Settings rail for the available display and behavior controls.
-Under **Appearance**, choose **Dark**, **Light** or **System** for Workspace.
+Every setting is in one place: **Settings** at the top of the chat. Under
+**Workspace**, choose **Dark**, **Light** or **System** for Workspace.
 Dark is the default. Light uses dark text on white; System follows your device.
 The choice applies immediately to navigation, file previews, Markdown and
 standard reports, and is saved for the next launch. It also syncs between
@@ -49,7 +49,7 @@ Related iterations become tabs in the same card. Mark superseded work archived.
 
 ## Optional providers
 
-The template does not install MCP servers globally. Use the MCP panel to inspect
+The template does not install MCP servers globally. Use **Settings > MCP** to inspect
 project and global configuration, then follow the provider's current instructions.
 For this project, use `.mcp.json` for Claude and `.codex/config.toml` for Codex.
 Connection credentials remain local or in the provider's own login store.

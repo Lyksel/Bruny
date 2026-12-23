@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, startTransition, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { api, pickFiles, reportError, speakDesktopText, transcribeDesktopAudio, uploadImage } from './client'
@@ -20,7 +20,7 @@ import { keepUrl, linkTarget } from '../components/messageLinks'
 
 interface ToolActivity { id: string; name: string; status: 'running' | 'completed' | 'failed'; at: string }
 interface Message { id: string; role: 'user' | 'assistant' | 'system'; text: string; at: string; images?: ConversationImage[]; event?: SystemEventData }
-interface Transcript { supported: boolean; messages: Message[]; activity?: ToolActivity[]; agents?: WorkingAgent[]; commands?: BackgroundCommand[]; truncated?: boolean; prompt?: TerminalPromptData | null }
+interface Transcript { supported: boolean; messages: Message[]; activity?: ToolActivity[]; agents?: WorkingAgent[]; commands?: BackgroundCommand[]; truncated?: boolean; prompt?: TerminalPromptData | null; revision?: string; unchanged?: boolean }
 interface Draft { text: string; paths: string[] }
 
 const time = (value: string) => new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -58,7 +58,7 @@ export default function Conversation({ session, connected, agentLabel, openTermi
   const [transcript, setTranscript] = useState<Transcript | null>(null)
   const [readError, setReadError] = useState('')
   const [changedAt, setChangedAt] = useState(() => Date.now()), [now, setNow] = useState(() => Date.now())
-  const fingerprint = useRef('')
+  const fingerprint = useRef(''), revision = useRef('')
   const scroller = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), input = useRef<HTMLTextAreaElement>(null)
   const follow = useRef(true), [showJump, setShowJump] = useState(false)
   const [draft, setDraft] = useState(() => savedDraft(session.id))
@@ -91,8 +91,10 @@ export default function Conversation({ session, connected, agentLabel, openTermi
       if (busy || document.visibilityState === 'hidden') return
       busy = true
       try {
-        const result = await api<Transcript>(`/sessions/${session.id}/messages`)
+        const result = await api<Transcript>(`/sessions/${session.id}/messages${revision.current ? `?known=${revision.current}` : ''}`)
         if (stopped) return
+        if (result.unchanged) { setReadError(''); if (working) setNow(Date.now()); return }
+        revision.current = result.revision || ''
         const at = Date.now(), next = JSON.stringify(result.messages)
         if (next !== fingerprint.current) { fingerprint.current = next; setChangedAt(at) }
         setTranscript(result); setReadError(''); setNow(at)
@@ -105,8 +107,11 @@ export default function Conversation({ session, connected, agentLabel, openTermi
     const visible = () => { if (document.visibilityState === 'visible') void load() }
     document.addEventListener('visibilitychange', visible)
     return () => { stopped = true; clearInterval(timer); document.removeEventListener('visibilitychange', visible) }
-  }, [session.id, session.completionVersion, session.activity])
+  }, [session.id, session.completionVersion, session.activity, working])
   const messages = transcript?.messages || []
+  // The newest messages are shown at once; the older ones follow without holding up the window.
+  const [allShown, setAllShown] = useState(false), loaded = !!transcript, firstShown = allShown ? 0 : Math.max(0, messages.length - 12)
+  useEffect(() => { if (loaded) startTransition(() => setAllShown(true)) }, [loaded])
   let readStart = 0
   for (let index = 0; index < messages.length; index++) if (messages[index].role === 'user') readStart = index
   const latestUserId = messages[readStart]?.role === 'user' ? messages[readStart].id : null
@@ -125,7 +130,7 @@ export default function Conversation({ session, connected, agentLabel, openTermi
     catch (error) { reportError(error) }
     finally { setAnswering(false); void reload.current() }
   }
-  useLayoutEffect(() => { const box = scroller.current; if (box && follow.current) box.scrollTop = box.scrollHeight }, [messages.length, transcript, working])
+  useLayoutEffect(() => { const box = scroller.current; if (box && follow.current) box.scrollTop = box.scrollHeight }, [messages.length, transcript, working, allShown])
   useEffect(() => { input.current?.focus() }, [session.id])
   useLayoutEffect(() => {
     const box = input.current
@@ -166,9 +171,12 @@ export default function Conversation({ session, connected, agentLabel, openTermi
       if (detail.phase === 'drop' && inside) addPathsRef.current(detail.paths || [])
     }
     window.addEventListener('mrmak-attach-file', pick)
+    // Files in Workspace hands a path over with its @ button.
+    const handed = (event: Event) => { const detail = (event as CustomEvent<{ id: string; paths: string[] }>).detail; if (detail.id === session.id) addPathsRef.current(detail.paths) }
+    window.addEventListener('mrmak-add-paths', handed)
     window.addEventListener('mrmak-file-drop', nativeDrop)
-    return () => { window.removeEventListener('mrmak-attach-file', pick); window.removeEventListener('mrmak-file-drop', nativeDrop) }
-  }, [])
+    return () => { window.removeEventListener('mrmak-attach-file', pick); window.removeEventListener('mrmak-file-drop', nativeDrop); window.removeEventListener('mrmak-add-paths', handed) }
+  }, [session.id])
 
   async function send() {
     const text = draft.text.trimEnd()
@@ -210,7 +218,7 @@ export default function Conversation({ session, connected, agentLabel, openTermi
     <div className="conversation-scroll" ref={scroller} onScroll={() => { const box = scroller.current; if (!box) return; const nearEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 120; follow.current = nearEnd; setShowJump(!nearEnd) }}>
       <div className="conversation-column">
         {transcript?.truncated && <p className="conversation-note">Showing the latest part of a long conversation. The terminal keeps the full history.</p>}
-        {messages.map((message, index) => message.role === 'system' ? systemEvents !== 'hidden' && message.event && <SystemEvent key={`${message.id}:${systemEvents}`} event={message.event} time={message.at ? time(message.at) : undefined} expanded={systemEvents === 'full'}
+        {messages.map((message, index) => index < firstShown ? null : message.role === 'system' ? systemEvents !== 'hidden' && message.event && <SystemEvent key={`${message.id}:${systemEvents}`} event={message.event} time={message.at ? time(message.at) : undefined} expanded={systemEvents === 'full'}
           components={{ a: ({ href, children }) => <MessageLink href={href} sessionId={session.id}>{children}</MessageLink> }} fileLink={(file, label) => <MessageLink href={file} sessionId={session.id}>{label}</MessageLink>} />
         : <article key={message.id} data-index={index} className={`conversation-message ${message.role}`}>
           <header>{message.role === 'user' ? <span>You</span> : <span className="conversation-agent"><AgentLogo agent={session.agent} size={15} />{agentLabel}</span>}{message.at && <time>{time(message.at)}</time>}{message.role === 'assistant' && message.text.trim() && <CopyButton text={message.text} />}

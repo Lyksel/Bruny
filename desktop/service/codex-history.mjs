@@ -65,7 +65,7 @@ async function* transcriptFiles(folders, recursive) {
 const ownedBy = (meta, session, cwds = [session.cwd]) => meta?.originator === `mrmak_chat_${session.id}` && meta.source === 'cli' && (meta.threadSource ?? 'user') === 'user' && cwds.some(cwd => sameFolder(meta.cwd, cwd));
 const byName = (a, b) => path.basename(a).toLowerCase().localeCompare(path.basename(b).toLowerCase());
 
-export async function findCodexChat(session, { full = false, now = Date.now(), home = codexHome() } = {}) {
+export async function findCodexChat(session, { full = false, now = Date.now(), home = session.home || codexHome() } = {}) {
   const folders = full ? [path.join(home, 'sessions')] : recentFolders(home, [now, session.startedAt, Date.parse(session.createdAt)]);
   // Codex records getcwd(). Chats saved before working folders were stored
   // resolved may still hold a symlinked or differently normalised spelling.
@@ -105,7 +105,7 @@ export async function codexTranscript(nativeId, options) {
 // same thread, or another thread from /new. Only today's folders are listed, and
 // each new file's metadata is read once.
 const metadataCache = new Map();
-export async function newerCodexRollout(session, current, { now = Date.now(), home = codexHome() } = {}) {
+export async function newerCodexRollout(session, current, { now = Date.now(), home = session.home || codexHome() } = {}) {
   let newest = null;
   for await (const file of transcriptFiles(recentFolders(home, [now]), false)) {
     if (byName(file, newest?.file || current) <= 0) continue;

@@ -2,7 +2,21 @@ import type { ThemePreference } from '../../desktop/service/appearance.mjs'
 
 export type AgentId = 'codex' | 'claude' | 'antigravity' | 'opencode' | 'kimi' | 'shell'
 export type Effort = 'medium' | 'high' | 'xhigh' | 'max'
-export interface AgentInfo { id: AgentId; label: string; color: string; available: boolean; subscription: boolean }
+export interface AgentInfo { id: AgentId; label: string; color: string; available: boolean; subscription: boolean; /** Its desktop app is here, but not the terminal program Bruny starts. */ appOnly?: boolean }
+/** One window of a provider's limits. */
+export interface AccountLimit { label: string; used: number; resetsAt: string | null }
+/** An account of an agent on this computer; `main` is the CLI's usual sign-in. */
+export interface AccountInfo {
+  id: string; agent: AgentId; name: string; main: boolean
+  state?: 'ready' | 'signed-out' | 'expired' | 'missing' | 'unknown'; email?: string | null; plan?: string | null
+  limits?: AccountLimit[]; measuredAt?: string; signIn?: { running: boolean; url?: string | null }
+  /** The CLI keeps only this one. */ single?: boolean
+}
+export interface VoiceSetupInfo { items: { id: string; label: string; size: number; state: 'ready' | 'missing' | 'running' | 'failed'; step?: string; percent?: number | null; error?: string }[] }
+export type SettingsPage = 'setup' | 'accounts' | 'computers' | 'phone' | 'projects' | 'chat' | 'chats' | 'workspace' | 'mcp' | 'appearance' | 'speech'
+/** One line of Settings > What is missing. `command` and `signIn` are typed into a terminal, never run by themselves. */
+export interface SetupItem { id: string; label: string; state: 'ready' | 'sign-in' | 'missing' | 'unknown'; note: string; agent?: AgentId; command?: string; signIn?: string; guide?: string; optional?: boolean; /** Settings > Accounts can start its sign-in. */ account?: boolean }
+export interface SetupInfo { items: SetupItem[]; checkedAt: string }
 export interface ChatSession {
   id: string; name: string; agent: AgentId; cwd: string; bypass: boolean
   /** The footer menu can also choose low for a Claude chat. */
@@ -21,13 +35,15 @@ export interface ChatSession {
   remote?: { host: string; user: string; root?: string; tmux?: boolean }
   sync?: { state: string; message?: string | null; at: string; details?: OverlapQuestion }
   connectionLost?: boolean
+  /** The account it uses; the usual one when absent. */
+  account?: string
 }
 /** A computer the owner has set up, next to this one. */
 export interface Computer { id: string; name: string; host: string; user: string; system?: 'windows' | 'posix' }
 export interface ComputerStatus extends Computer { reachable: boolean; agents: AgentId[]; error?: string | null; /** Chats keep running there while this computer is off. */ continues?: boolean }
-/** How a project's chats start: fixed in Settings, or used there last. */
-export interface ProjectChoice { path?: string; agent?: AgentId; effort?: Effort; bypass?: boolean; place?: string; fixed?: boolean }
-export interface ComputersInfo { computers: ComputerStatus[]; defaultPlace: string; repository?: boolean; choice?: ProjectChoice }
+/** How a project's chats start, when that was fixed in Settings. */
+export interface ProjectChoice { path?: string; agent?: AgentId; effort?: Effort; bypass?: boolean; place?: string; account?: string; fixed?: boolean }
+export interface ComputersInfo { computers: ComputerStatus[]; defaultPlace: string; repository?: boolean; choice?: ProjectChoice; accounts?: AccountInfo[]; defaultAccounts?: Record<string, string> }
 export interface ComputerTest extends Computer { os: string | null; git: string | null; agents: { id: AgentId; label: string; version: string | null; signedIn?: boolean }[]; tmux: string | null; memory: number | null; free: number | null; cores: number | null }
 /** Both computers changed the same files; `prompt` lets an agent combine them. */
 export interface OverlapQuestion { kind: 'overlap' | 'conflict'; host: string; total: number; files: string[]; prompt: string; elsewhere?: boolean }
@@ -52,7 +68,7 @@ export interface RecentProject { path: string; name: string; sources: ('workspac
 export interface Handoff { status: 'summarizing' | 'opening' | 'done' | 'failed'; error?: string | null; sessionId?: string | null; file?: string | null; at: string }
 export interface Notice { id: string; sessionId: string; name: string; kind: string; text: string; at: string }
 export interface Operation { id: string; text: string; status: string; result?: string; at: string; images?: string[] }
-export interface Settings { defaultAgent: AgentId; transcribeProvider?: 'local' | 'openai' | 'openrouter' | 'off'; defaultBypass: boolean; defaultEffort?: Effort; terminalFontSize?: number; terminalAppearance?: 'focus' | 'original'; workspaceTheme?: ThemePreference; chatTheme?: ThemePreference; workspaceRoute?: string | null; selectedId?: string | null; coordinatorEffort?: 'medium' | 'high'; voiceName?: string; voiceStyle?: string; handoffAfter?: number; handoffAt?: number; terminalOptionMeta?: boolean; collapsedGroups?: string[]; groupColors?: Record<string, string>; systemEvents?: SystemEventsMode; computers?: Computer[]; defaultPlace?: string; projects?: Record<string, ProjectChoice>; autoPull?: boolean; autoGroupTabs?: boolean; autoCommitProjects?: string[] }
+export interface Settings { defaultAgent: AgentId; defaultAccounts?: Record<string, string>; transcribeProvider?: 'local' | 'openai' | 'openrouter' | 'off'; defaultBypass: boolean; defaultEffort?: Effort; terminalFontSize?: number; terminalAppearance?: 'focus' | 'original'; workspaceTheme?: ThemePreference; chatTheme?: ThemePreference; workspaceRoute?: string | null; selectedId?: string | null; coordinatorEffort?: 'medium' | 'high'; voiceName?: string; voiceStyle?: string; handoffAfter?: number; handoffAt?: number; terminalOptionMeta?: boolean; collapsedGroups?: string[]; groupColors?: Record<string, string>; systemEvents?: SystemEventsMode; computers?: Computer[]; defaultPlace?: string; projects?: Record<string, ProjectChoice>; autoPull?: boolean; autoGroupTabs?: boolean; autoCommitProjects?: string[] }
 export type SystemEventsMode = 'full' | 'compact' | 'hidden'
 export interface VoiceOwner { clientId: string; surface: 'chats' | 'workspace' }
 export interface FileEntry { name: string; path: string; directory: boolean; size: number; modifiedAt: string | null }
@@ -61,13 +77,15 @@ export interface FolderMapData { path: string; name: string; parent: string; siz
 export interface Preview { path: string; name: string; size: number; kind: 'document' | 'image' | 'video' | 'audio' | 'text' | 'unsupported' | 'diff' | 'map'; url?: string; text?: string; revision?: string; reason?: string; map?: FolderMapData }
 export interface DesktopState {
   ready: boolean; connected: boolean; error: string | null; repo: string; contentBase: string
-  agents: AgentInfo[]; sessions: ChatSession[]; selectedId: string | null; notices: Notice[]
+  agents: AgentInfo[]; accounts: AccountInfo[]; sessions: ChatSession[]; selectedId: string | null; notices: Notice[]
   settings: Settings; remote?: RemoteOverview; coordinator: string; voice: { configured: boolean; owner: VoiceOwner | null }
   operations: Operation[]; preview: Preview | null
+  /** What the Chats window shows, and the page of Settings that is open. */
+  view: 'chat' | 'workspace'; settingsPage: SettingsPage | null; onTop: boolean
   voiceHistory: { id: string; at: string; captions: { role: 'user' | 'assistant'; text: string; start: number; end: number }[] }[]
 }
 export interface ServiceEvent {
-  type: string; id?: string; data?: string; sequence?: number; session?: ChatSession; sessions?: ChatSession[]
+  type: string; name?: string; detail?: unknown; agents?: AgentInfo[]; accounts?: AccountInfo[]; id?: string; data?: string; sequence?: number; session?: ChatSession; sessions?: ChatSession[]
   selectedId?: string; sessionId?: string; state?: string; error?: string; notice?: Notice
-  operation?: Operation; settings?: Settings; remote?: RemoteOverview; owner?: VoiceOwner | null; window?: string; route?: string; preview?: Preview; handoff?: Handoff
+  operation?: Operation; settings?: Settings; voice?: VoiceSetupInfo; remote?: RemoteOverview; owner?: VoiceOwner | null; window?: string; route?: string; preview?: Preview; handoff?: Handoff
 }

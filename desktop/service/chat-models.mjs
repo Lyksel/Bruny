@@ -1,3 +1,4 @@
+import { accountEnvironment } from './accounts.mjs';
 import path from 'node:path';
 import { readJson, saveJson, sleep } from './util.mjs';
 import { projectKey } from './recent-projects.mjs';
@@ -131,7 +132,7 @@ export async function applyChoice(sessions, stateDir, id, { model, effort } = {}
 // What the footer menu offers for a chat.
 export async function modelOptions(session) {
   if (session.agent !== 'claude') return { agent: session.agent, supported: false, models: [], efforts: [] };
-  return { agent: 'claude', supported: true, models: await claudeModels(), efforts: EFFORTS };
+  return { agent: 'claude', supported: true, models: await claudeModels(accountEnvironment('claude', session.home)), efforts: EFFORTS };
 }
 
 // A chat's stats with the live model and effort: the change confirmed in the footer,
@@ -139,7 +140,7 @@ export async function modelOptions(session) {
 // agents keep their transcript's.
 export async function liveStats(session, read, stateDir) {
   if (session.agent !== 'claude' || !read?.supported) return read;
-  const [status, models] = await Promise.all([readStatus(stateDir, session.id), claudeModels()]);
+  const [status, models] = await Promise.all([readStatus(stateDir, session.id), claudeModels(accountEnvironment('claude', session.home))]);
   // A report from before this terminal started belongs to an earlier run.
   const chat = status.chat && status.chat.at >= (session.startedAt || 0) - 5000 ? status.chat : null;
   const applied = session.applied && (!chat || session.applied.at > chat.at) ? session.applied : null;

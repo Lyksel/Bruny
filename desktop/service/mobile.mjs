@@ -32,8 +32,8 @@ const send = (ws, value) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON
 const answers = ({ allowParallel, commit, alwaysCommit, combine, stale, setup, location }) => Object.fromEntries(Object.entries({ location: location === 'local' ? location : undefined, allowParallel, commit, alwaysCommit, combine, stale, setup: setup && { exclude: Array.isArray(setup.exclude) ? setup.exclude.filter(item => typeof item === 'string') : [] } }).filter(([, value]) => value !== undefined));
 
 export class MobileGateway {
-  constructor({ repo, uiDir, stateDir, sessions, attachments, settings, changed, closeChat, startChat = options => sessions.create(options), combineWork = async () => fail('Combine this on your computer.'), computersFor = async () => ({ computers: [], defaultPlace: 'local' }), resumeChat = id => sessions.resume(id), attachmentPaths = async (session, paths) => paths, transport = new TailscaleTransport(), dictation = new MobileDictation(repo), chooseDictation, readAloud = new LocalReadAloud(repo), transcripts = new ConversationTranscripts(), sendPush }) {
-    Object.assign(this, { repo, uiDir, sessions, attachments, settings, changed, closeChat, startChat, computersFor, combineWork, resumeChat, attachmentPaths, transport });
+  constructor({ repo, uiDir, stateDir, sessions, attachments, settings, changed, closeChat, startChat = options => sessions.create(options), combineWork = async () => fail('Combine this on your computer.'), computersFor = async () => ({ computers: [], defaultPlace: 'local' }), accounts, resumeChat = id => sessions.resume(id), attachmentPaths = async (session, paths) => paths, transport = new TailscaleTransport(), dictation = new MobileDictation(repo), chooseDictation, readAloud = new LocalReadAloud(repo), transcripts = new ConversationTranscripts(), sendPush }) {
+    Object.assign(this, { repo, uiDir, sessions, attachments, settings, changed, closeChat, startChat, computersFor, accounts, combineWork, resumeChat, attachmentPaths, transport });
     this.file = path.join(stateDir, 'mobile-access.json');
     this.saves = Promise.resolve(); this.pending = new Map(); this.clients = new Set(); this.inflight = new Map(); this.uploads = new Map(); this.queues = new Map();
     this.transcripts = transcripts; this.conversationMedia = new ConversationMedia(); this.active = false; this.error = ''; this.origin = ''; this.rates = new Map();
@@ -319,7 +319,7 @@ export class MobileGateway {
         const cover = /^\/mobile\/api\/reports\/([^/]+)\/cover$/.exec(route);
         if (cover && ['GET', 'HEAD'].includes(method)) return await this.reports.serveCover(request, response, cover[1]);
         if (method === 'POST' && route === '/mobile/api/reports/open') return json(response, 200, await this.reports.open(device, data));
-        if (method === 'GET' && route === '/mobile/api/bootstrap') return json(response, 200, { sessions: this.list(), agents: inventory().filter(item => item.id !== 'shell'), device: { id: device.id, name: device.name }, defaultAgent: this.settings().defaultAgent, defaultBypass: this.settings().defaultBypass, dictation: await this.dictation.status(), mutedChats: this.push.muted(), computers: (this.settings().computers || []).map(({ id, name, host, user }) => ({ id, name, host, user })), projectColors: this.settings().groupColors || {} });
+        if (method === 'GET' && route === '/mobile/api/bootstrap') return json(response, 200, { sessions: this.list(), agents: inventory().filter(item => item.id !== 'shell'), device: { id: device.id, name: device.name }, defaultAgent: this.settings().defaultAgent, defaultBypass: this.settings().defaultBypass, dictation: await this.dictation.status(), mutedChats: this.push.muted(), accounts: this.accounts?.list() || [], computers: (this.settings().computers || []).map(({ id, name, host, user }) => ({ id, name, host, user })), projectColors: this.settings().groupColors || {} });
         if (method === 'POST' && route === '/mobile/api/disconnect') { await this.revoke(device.id); response.setHeader('Set-Cookie', this.cookie('', true)); return json(response, 200, { disconnected: true }); }
         if (method === 'POST' && route === '/mobile/api/images') {
           if (this.uploads.size >= 150) fail('Too many pending images. Try again later.', 429);
@@ -329,6 +329,8 @@ export class MobileGateway {
           const id = randomUUID(); this.uploads.set(id, { ...image, deviceId: device.id, expires: Date.now() + 24 * 60 * 60 * 1000 });
           return json(response, 201, { id, name: image.name });
         }
+        // Names and limits only; the signed-in address stays on the computer.
+        if (method === 'GET' && route === '/mobile/api/accounts') return json(response, 200, { accounts: (await this.accounts?.overview() || []).map(({ id, agent, name, main, state, limits, measuredAt }) => ({ id, agent, name, main, state, limits, measuredAt })) });
         if (method === 'GET' && route === '/mobile/api/computers') {
           const asked = url.searchParams.get('path'), project = asked && (await this.projects()).find(item => projectKey(item.path) === projectKey(asked));
           return json(response, 200, await this.computersFor(project?.path || this.repo));
@@ -339,11 +341,11 @@ export class MobileGateway {
           if (!chat) fail('Choose a project from the list.');
           return json(response, 201, await this.combineWork(chat.cwd || chat.path));
         }
-        // The plus of a project: everything else comes from that project.
+        // The plus of a project: only the computer is chosen, everything else comes from the PC's settings.
         if (method === 'POST' && route === '/mobile/api/sessions' && data.quick === true) {
           const chat = this.list().find(item => item.group && item.group === data.group && typeof data.cwd === 'string' && projectKey(item.cwd) === projectKey(data.cwd));
           if (!chat) fail('Choose a project from the list.');
-          return json(response, 201, await this.startChat({ ...answers(data), quick: true, cwd: chat.cwd, group: chat.group }));
+          return json(response, 201, await this.startChat({ ...answers(data), ...(typeof data.location === 'string' && { location: data.location }), ...(typeof data.account === 'string' && { account: data.account }), quick: true, cwd: chat.cwd, group: chat.group }));
         }
         if (method === 'POST' && route === '/mobile/api/sessions') {
           // Which agents another computer has is checked there.
@@ -351,7 +353,7 @@ export class MobileGateway {
           // A phone can only choose a folder already used on this computer, never type a path.
           const project = data.cwd === undefined ? null : (await this.projects()).find(item => typeof data.cwd === 'string' && projectKey(item.path) === projectKey(data.cwd));
           if (data.cwd !== undefined && !project) fail('Choose a project from the list.');
-          return json(response, 201, await this.startChat({ ...answers(data), fill: true, agent: data.agent, name: data.name, cwd: project?.path || this.repo, ...(typeof data.location === 'string' && { location: data.location }) }));
+          return json(response, 201, await this.startChat({ ...answers(data), fill: true, agent: data.agent, name: data.name, cwd: project?.path || this.repo, ...(typeof data.location === 'string' && { location: data.location }), ...(typeof data.account === 'string' && { account: data.account }) }));
         }
         const match = /^\/mobile\/api\/sessions\/([a-f0-9-]{36})\/(messages|send|resume|close|key|prompt|read-aloud|mute)$/.exec(route);
         if (match) {

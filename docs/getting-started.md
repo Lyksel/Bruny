@@ -9,6 +9,12 @@ configured with your own account.** Use at least one to guide the setup below.
 The optional voice coordinator requires Codex specifically; Kimi is another
 available terminal integration.
 
+If an agent does not appear in New chat, open **Settings > What is missing**. An
+installed desktop app, such as Antigravity's, does not include the terminal program
+that Bruny starts; the page shows the official line to install it and to sign in.
+Claude Code and Codex can also be signed in with a button under
+**Settings > Accounts**, which holds [several accounts](accounts.md) if you need them.
+
 ## Choose a folder
 
 Create a repository from the GitHub template and clone your copy. The selected
@@ -75,7 +81,7 @@ apply when it is enabled.
 OpenCode 1.x and 2.x use different plugin APIs. Bruny selects the corresponding
 small session observer at launch, without writing global configuration. OpenCode
 2.x runs a private server for each terminal so tab histories stay separate.
-The MCP inspector currently lists Claude, Codex, Kimi and Cursor configurations;
+**Settings > MCP** lists Claude, Codex, Antigravity, Kimi and Cursor configurations;
 use OpenCode's native MCP controls to inspect its own connections.
 
 ## Explore the examples

@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent } from 'react'
-import { api, desktopState, reportError, setPreview, uploadFile, useDesktop, windowAction } from './client'
+import { api, desktopState, openSettings, reportError, setPreview, showView, surface, uploadFile, useDesktopPart, windowAction } from './client'
 import type { FileEntry, Folder, Preview } from './types'
 import { Icon } from './Icons'
 import MarkdownDocument from '../components/MarkdownDocument'
-import WorkspaceSettings from './WorkspaceSettings'
-import McpPanel from './McpPanel'
 import { ZoomImage } from '../components/ImagePreview'
 import ReportFrame, { REPORT_SANDBOX } from '../components/ReportFrame'
 import { fileManager, isMac, trashName } from './platform'
-import { gitMark, showDiff, showMap, useAgentFiles, useFollow, useGitStatus, type GitFile } from './fileInsights'
+import { gitMark, setFollowsAgent, showDiff, showMap, useAgentFiles, useFollowsAgent, useFollow, useGitStatus, type GitFile } from './fileInsights'
 import { DiffView, FolderMap } from './FileExtras'
 
 export function FilePreview({ file }: { file: Preview }) {
@@ -50,8 +48,11 @@ type TreeControls = {
   git: ReturnType<typeof useGitStatus>; touched: ReturnType<typeof useAgentFiles>['touched']
   toggle: (path: string) => void
   preview: (entry: FileEntry) => void
+  /** Hands a path to the open chat, which lies behind Workspace in the same window. */
+  toChat?: (path: string) => void
   drag: (event: DragEvent, path: string, directory: boolean) => void
   dropProps: (path: string) => {
+    'data-drop-folder': string
     onDragOver: (event: DragEvent) => void
     onDragLeave: (event: DragEvent) => void
     onDrop: (event: DragEvent) => void
@@ -79,7 +80,7 @@ function FolderBranch({ path, mode = 'all', depth = 1, ancestors = [], tree, onL
     const expanded = tree.expanded.has(pathKey(entry.path))
     const git = entry.directory ? undefined : tree.git.lookup(entry.path), changed = entry.directory && tree.git.changedFolder(entry.path)
     const agent = tree.touched.get(pathKey(entry.path))
-    const actions = entry.directory ? 2 : git && git.status !== 'deleted' ? 1 : 0
+    const actions = (entry.directory ? 2 : git && git.status !== 'deleted' ? 1 : 0) + (tree.toChat ? 1 : 0)
     return <div role="none" key={entry.path}>
       <div role="none" className={`file-entry ${actions ? 'has-reveal' : ''}`} style={actions ? { ['--actions' as string]: `${actions * 28 + 4}px` } : undefined} {...(entry.directory ? tree.dropProps(entry.path) : {})}>
       <button role="treeitem" data-path={entry.path} aria-level={depth + 1} aria-expanded={entry.directory ? expanded : undefined} aria-selected={pathKey(tree.selected) === pathKey(entry.path)}
@@ -96,9 +97,10 @@ function FolderBranch({ path, mode = 'all', depth = 1, ancestors = [], tree, onL
         {git && <b className={`file-git-mark ${git.status}`} aria-label={`Git: ${git.status}`}>{gitMark[git.status]}</b>}
       </button>
       {actions > 0 && <div className="file-actions">
+        {tree.toChat && <RowAction label={`Add ${entry.name} to the open chat`} text="@" onClick={() => tree.toChat!(entry.path)} />}
         {entry.directory && <RowAction label={`Size map of ${entry.name}`} text="▦" onClick={() => void showMap(entry.path)} />}
         {entry.directory && <RevealFolder path={entry.path} name={entry.name} />}
-        {!entry.directory && <RowAction label={`Diff of ${entry.name}`} text="±" onClick={() => void showDiff(entry.path)} />}
+        {!entry.directory && git && git.status !== 'deleted' && <RowAction label={`Diff of ${entry.name}`} text="±" onClick={() => void showDiff(entry.path)} />}
       </div>}
       </div>
       {entry.directory && expanded && <FolderBranch path={entry.path} depth={depth + 1} ancestors={[...ancestors, pathKey(folder.path)]} tree={tree} />}
@@ -126,10 +128,10 @@ function treeKeys(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 export default function FilesRail() {
-  const { repo, selectedId, sessions } = useDesktop()
+  const { repo, chat } = useDesktopPart(state => ({ repo: state.repo, chat: state.sessions.find(item => item.id === state.selectedId && item.agent !== 'shell') || null }))
   const storageKey = `mrmak.files.${pathKey(repo)}`
   const [open, setOpen] = useState(() => localStorage.getItem(`${storageKey}.open`) === 'true')
-  const [panel, setPanel] = useState<'files' | 'skills' | 'mcp' | 'settings'>('files')
+  const [panel, setPanel] = useState<'files' | 'skills'>('files')
   const [root, setRoot] = useState(repo)
   const [typedPath, setTypedPath] = useState(repo)
   const [rootFolder, setRootFolder] = useState<Folder | null>(null)
@@ -150,10 +152,9 @@ export default function FilesRail() {
   const recycleLock = useRef(false)
   const input = useRef<HTMLInputElement>(null)
   const refresh = useCallback(() => setRevision(value => value + 1), [])
-  const [follow, setFollow] = useState(() => localStorage.getItem('mrmak.files.follow') !== 'false')
-  const showsTree = open && (panel === 'files' || panel === 'skills')
+  const follow = useFollowsAgent()
+  const showsTree = open
   const git = useGitStatus(root, revision, showsTree)
-  const chat = sessions.find(item => item.id === selectedId && item.agent !== 'shell') || null
   const agentFiles = useAgentFiles(chat?.id || null, showsTree)
   useFollow(agentFiles.latest, root, follow && showsTree, useCallback((folders: string[], file: string) => {
     setExpanded(current => new Set([...current, ...folders]))
@@ -198,7 +199,7 @@ export default function FilesRail() {
     return () => { window.removeEventListener('mrmak-native-drag-result', complete); window.removeEventListener('mrmak-recycle-result', recycled) }
   }, [refresh])
   const navigate = (path: string) => { setRoot(path); setTypedPath(path); setSelected(path); setDestination(path); if (pathKey(path) !== pathKey(root)) setRootFolder(null); setQuery(''); setError('') }
-  const showPanel = (next: 'files' | 'skills' | 'mcp' | 'settings') => {
+  const showPanel = (next: 'files' | 'skills') => {
     if (open && panel === next) { setOpen(false); return }
     if (next === 'skills') { setMode('all'); navigate(`${repo}/.claude/skills`) }
     if (next === 'files' && panel !== 'files') { setMode('main'); navigate(repo) }
@@ -227,25 +228,53 @@ export default function FilesRail() {
       setExpanded(current => new Set([...current, pathKey(folder)])); refresh()
     }
   }, [refresh])
+  // A row dragged from this tree moves its file. False when the drag came from outside.
+  const moveDragged = useCallback(async (folder: string) => {
+    const gesture = internalDrag.current
+    if (!gesture) return false
+    gesture.handled = true
+    if (gesture.directory) { setStatus(''); setError(`Drop folders into Chats to insert their paths. Use ${fileManager} to move folders.`); return true }
+    if (copyLock.current) return true
+    copyLock.current = true; setCopying(true); setError('')
+    try {
+      const result = await api<{ path: string; moved: boolean }>('/files/move', { path: gesture.path, folder })
+      setStatus(result.moved ? `Moved ${fileName(result.path)} to ${fileName(folder)}.` : '')
+      if (result.moved) { setSelected(result.path); setDestination(folder); setExpanded(current => new Set([...current, pathKey(folder)])) }
+    } catch (error) { setError(message(error)); setStatus('') }
+    finally { copyLock.current = false; setCopying(false); refresh() }
+    return true
+  }, [refresh])
   const dropFiles = useCallback(async (event: DragEvent, folder: string) => {
     event.preventDefault(); event.stopPropagation(); setDropTarget('')
-    const gesture = internalDrag.current
-    if (gesture) {
-      gesture.handled = true
-      if (gesture.directory) { setStatus(''); setError(`Drop folders into Chats to insert their paths. Use ${fileManager} to move folders.`); return }
-      if (copyLock.current) return
-      copyLock.current = true; setCopying(true); setError('')
-      try {
-        const result = await api<{ path: string; moved: boolean }>('/files/move', { path: gesture.path, folder })
-        setStatus(result.moved ? `Moved ${fileName(result.path)} to ${fileName(folder)}.` : '')
-        if (result.moved) { setSelected(result.path); setDestination(folder); setExpanded(current => new Set([...current, pathKey(folder)])) }
-      } catch (error) { setError(message(error)); setStatus('') }
-      finally { copyLock.current = false; setCopying(false); refresh() }
-      return
+    const { items, files } = event.dataTransfer, transfer = Array.from(files), folders = Array.from(items).some(item => item.webkitGetAsEntry?.()?.isDirectory)
+    if (await moveDragged(folder)) return
+    if (folders) { setError(`Drop individual files into a folder. Folder transfers are available in ${fileManager}.`); return }
+    await copy(transfer, folder)
+  }, [copy, moveDragged])
+  // The Chats window receives drops from the system as paths, not as browser files.
+  const dropPaths = useCallback(async (paths: string[], folder: string) => {
+    if (await moveDragged(folder) || copyLock.current || !paths.length) return
+    copyLock.current = true; setCopying(true); setError(''); setStatus(`Copying to ${fileName(folder)}…`)
+    try {
+      const result = await api<{ copied: { path: string; renamed: boolean }[]; error?: string }>('/files/copy', { paths, folder }), count = result.copied.length
+      setStatus(count ? `Copied ${count} ${count === 1 ? 'file' : 'files'} to ${fileName(folder)}.${result.copied.some(item => item.renamed) ? ' Existing files kept; copies renamed.' : ''}` : '')
+      if (result.error) setError(result.error)
+    } catch (error) { setError(message(error)); setStatus('') }
+    finally { copyLock.current = false; setCopying(false); setSelected(folder); setDestination(folder); setExpanded(current => new Set([...current, pathKey(folder)])); refresh() }
+  }, [moveDragged, refresh])
+  useEffect(() => {
+    if (surface !== 'chats') return
+    const native = (event: Event) => {
+      const detail = (event as CustomEvent<{ phase: string; paths?: string[]; x?: number; y?: number }>).detail
+      if (!detail || detail.phase === 'leave') { setDropTarget(''); return }
+      if (!Number.isFinite(detail.x) || !Number.isFinite(detail.y)) return
+      const folder = document.elementFromPoint(detail.x!, detail.y!)?.closest<HTMLElement>('[data-drop-folder]')?.dataset.dropFolder
+      setDropTarget(folder && detail.phase !== 'drop' ? pathKey(folder) : '')
+      if (folder && detail.phase === 'drop') void dropPaths(detail.paths || [], folder)
     }
-    if (Array.from(event.dataTransfer.items).some(item => item.webkitGetAsEntry?.()?.isDirectory)) { setError(`Drop individual files into a folder. Folder transfers are available in ${fileManager}.`); return }
-    await copy(Array.from(event.dataTransfer.files), folder)
-  }, [copy, refresh])
+    window.addEventListener('mrmak-file-drop', native)
+    return () => window.removeEventListener('mrmak-file-drop', native)
+  }, [dropPaths])
   const deleteKey = (event: KeyboardEvent<HTMLDivElement>) => {
     // Mac keyboards have no forward Delete key; accept Finder's ⌘⌫ as well.
     if (event.key !== 'Delete' && !(isMac && event.metaKey && event.key === 'Backspace')) { treeKeys(event); return }
@@ -256,6 +285,7 @@ export default function FilesRail() {
     api('/files/recycle', { path }).catch(error => { recycleLock.current = false; setError(message(error)); setStatus('') })
   }
   const dropProps = (folder: string) => ({
+    'data-drop-folder': folder,
     onDragOver: (event: DragEvent) => {
       if (!event.dataTransfer.types.includes('Files')) return
       event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = copyLock.current ? 'none' : 'copy'; setDropTarget(pathKey(folder))
@@ -271,7 +301,13 @@ export default function FilesRail() {
   })
   const tree: TreeControls = {
     expanded, selected, dropTarget, query, revision, toggle, dropProps, git, touched: agentFiles.touched,
-    preview: entry => { setSelected(entry.path); setDestination(parentPath(entry.path)); api<Preview>(`/preview?path=${encodeURIComponent(entry.path)}`).then(setPreview).catch(reportError) },
+    preview: entry => {
+      setSelected(entry.path); setDestination(parentPath(entry.path))
+      // In a narrow window the panel covers the document that was just chosen.
+      if (window.matchMedia('(max-width: 760px)').matches) setOpen(false)
+      api<Preview>(`/preview?path=${encodeURIComponent(entry.path)}`).then(setPreview).catch(reportError)
+    },
+    toChat: surface === 'chats' && chat ? path => { window.dispatchEvent(new CustomEvent('mrmak-add-paths', { detail: { id: chat.id, paths: [path] } })); setError(''); setStatus(`${fileName(path)} added to “${chat.name}”.`) } : undefined,
     drag: (event, path, directory) => {
       // Hand the held mouse gesture to the OS (Windows OLE / macOS drag session) with real file paths.
       event.preventDefault(); internalDrag.current = { path, directory, handled: false }; setError(''); setStatus(directory ? 'Drop into Chats to insert this folder path. Esc cancels.' : 'Drop into Chats to insert a path, or into another folder to move. Esc cancels.')
@@ -279,11 +315,9 @@ export default function FilesRail() {
     },
   }
   return <aside className={`files-container ${open ? 'expanded' : ''}`}>
-    {open && panel === 'settings' && <WorkspaceSettings onClose={() => setOpen(false)} />}
-    {open && panel === 'mcp' && <McpPanel onClose={() => setOpen(false)} />}
-    {open && (panel === 'files' || panel === 'skills') && <div className="files-panel"><header><h2>{panel === 'skills' ? 'Skills' : 'Files'}</h2><div>
+    {open && <div className="files-panel"><header><h2>{panel === 'skills' ? 'Skills' : 'Files'}</h2><div>
       <button className="desk-icon" disabled={copying} onClick={() => input.current?.click()} title={`Copy files into ${fileName(destination)}`} aria-label="Add files"><Icon name="plus" size={16} /></button>
-      <button className={`desk-icon file-follow ${follow ? 'active' : ''}`} aria-pressed={follow} onClick={() => { setFollow(!follow); localStorage.setItem('mrmak.files.follow', String(!follow)) }} title={follow ? `Following ${chat?.name || 'the selected chat'}: its files open as it reads and writes them` : 'Follow the selected chat\'s agent'} aria-label="Follow the agent"><Icon name="eye" size={15} /></button>
+      <button className={`desk-icon file-follow ${follow ? 'active' : ''}`} aria-pressed={follow} onClick={() => setFollowsAgent(!follow)} title={follow ? `Following ${chat?.name || 'the selected chat'}: its files open as it reads and writes them` : 'Follow the selected chat\'s agent'} aria-label="Follow the agent"><Icon name="eye" size={15} /></button>
       <button className="desk-icon" onClick={refresh} title="Refresh files"><Icon name="refresh" size={15} /></button><button className="desk-icon" onClick={() => setOpen(false)} title="Collapse files"><Icon name="close" size={17} /></button>
     </div></header>
       <input ref={input} type="file" multiple hidden onChange={event => { void copy(Array.from(event.target.files || []), destination); event.target.value = '' }} />
@@ -299,6 +333,6 @@ export default function FilesRail() {
       <div className="file-transfer-status" aria-live="polite">{error && <p className="desk-error-inline">{error}</p>}{status && <p>{status}</p>}<small title={destination}>{copying ? 'Transferring files…' : `Drag to move · ${isMac ? '⌘⌫' : 'Delete'} to ${trashName}`}</small></div>
       <footer><button onClick={() => navigate(repo)}>Bruny folder</button></footer>
     </div>}
-    <div className="files-rail">{(['files', 'skills', 'mcp', 'settings'] as const).map(name => <button key={name} className={`rail-tool ${open && panel === name ? 'active' : ''}`} onClick={() => showPanel(name)} title={name === 'mcp' ? 'MCP' : name[0].toUpperCase() + name.slice(1)} aria-label={`Toggle ${name}`} aria-pressed={open && panel === name}><Icon name={name === 'files' ? 'folder' : name} size={20} /><span>{name === 'mcp' ? 'MCP' : name}</span></button>)}<button className="rail-tool" title="Workspace help" aria-label="Open Workspace help" onClick={() => api<Preview>('/preview?path=workspace%2F_shared%2Fhelp.md').then(setPreview).catch(reportError)}><Icon name="help" size={20} /><span>Help</span></button><div className="rail-spacer" /><button className="rail-tool rail-chats" title="Show Chats" onClick={() => windowAction('chats')}><Icon name="chats" size={20} /><span>Chats</span></button></div>
+    <div className="files-rail">{(['files', 'skills'] as const).map(name => <button key={name} className={`rail-tool ${open && panel === name ? 'active' : ''}`} onClick={() => showPanel(name)} title={name[0].toUpperCase() + name.slice(1)} aria-label={`Toggle ${name}`} aria-pressed={open && panel === name}><Icon name={name === 'files' ? 'folder' : name} size={20} /><span>{name}</span></button>)}{surface !== 'chats' && <button className="rail-tool" title="Settings" aria-label="Settings" onClick={() => openSettings('workspace')}><Icon name="settings" size={20} /><span>Settings</span></button>}<button className="rail-tool" title="Workspace help" aria-label="Open Workspace help" onClick={() => api<Preview>('/preview?path=workspace%2F_shared%2Fhelp.md').then(setPreview).catch(reportError)}><Icon name="help" size={20} /><span>Help</span></button>{surface === 'chats' && <button className="rail-tool" title="Open Workspace in its own window" aria-label="Open Workspace in its own window" onClick={() => { void windowAction('workspace'); showView('chat') }}><Icon name="external" size={19} /><span>Window</span></button>}<div className="rail-spacer" />{surface !== 'chats' && <button className="rail-tool rail-chats" title="Show Chats" onClick={() => showView('chat')}><Icon name="chats" size={20} /><span>Chats</span></button>}</div>
   </aside>
 }

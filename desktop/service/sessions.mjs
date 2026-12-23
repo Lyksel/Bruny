@@ -14,6 +14,7 @@ import { defaultWorkerEffort, workerEfforts } from './effort.mjs';
 import { projectKey } from './recent-projects.mjs';
 import { rememberedChoice } from './chat-models.mjs';
 import { statusSettings } from './claude-status.mjs';
+import { accountEnvironment } from './accounts.mjs';
 import { ptyOptions } from './platform.mjs';
 import { composerText, terminalPrompt } from './terminal-prompt.mjs';
 import { opencodeVersion, opencodeEnvironment, readOpencodeState, watchOpencode } from './opencode.mjs';
@@ -29,8 +30,8 @@ async function workingFolder(value) {
   return process.platform === 'win32' ? folder : realpath(folder).catch(() => folder);
 }
 const publicSession = session => {
-  const { id, name, agent, cwd, bypass, effort, model, status, createdAt, lastOutputAt, lastInputAt, exitCode, nativeId, attention, activity, unread, completionVersion, lastCompletedId, cols, rows, open, pinned, tabOrder, tabColor, group, updatedAt, preview, hasConversation, restoreError, handoffSnooze, remote, sync, connectionLost } = session;
-  return { id, name, agent, cwd, bypass, effort, model, status, createdAt, lastOutputAt, lastInputAt, exitCode, nativeId, attention, activity, unread, completionVersion, lastCompletedId, cols, rows, open, pinned, tabOrder, tabColor, group, updatedAt, preview, hasConversation, restoreError, handoffSnooze: handoffSnooze || null, remote, sync, connectionLost, contextUsage: session.contextUsage };
+  const { id, name, agent, cwd, bypass, effort, model, status, createdAt, lastOutputAt, lastInputAt, exitCode, nativeId, attention, activity, unread, completionVersion, lastCompletedId, cols, rows, open, pinned, tabOrder, tabColor, group, updatedAt, preview, hasConversation, restoreError, handoffSnooze, account, remote, sync, connectionLost } = session;
+  return { id, name, agent, cwd, bypass, effort, model, status, createdAt, lastOutputAt, lastInputAt, exitCode, nativeId, attention, activity, unread, completionVersion, lastCompletedId, cols, rows, open, pinned, tabOrder, tabColor, group, updatedAt, preview, hasConversation, restoreError, handoffSnooze: handoffSnooze || null, account, remote, sync, connectionLost, contextUsage: session.contextUsage };
 };
 
 // Grouped tabs sit together at the position of their earliest open member; a tab
@@ -80,6 +81,11 @@ export class Sessions extends EventEmitter {
     const mirrorDir = metadata.remote ? path.join(this.stateDir, 'remote', metadata.id) : undefined;
     return { mirrorDir, activity: 'idle', unread: false, completionVersion: 0, tabOrder: this.items.size, tabColor: null, group: null, ...metadata, contextUsage: unknownContext(metadata.agent), effort: ['codex', 'claude', 'antigravity'].includes(metadata.agent) ? metadata.effort || defaultWorkerEffort : undefined, terminal: null, serializer: null, process: null, sequence: 0, pendingOutput: '', outputTimer: null };
   }
+
+  // Set by the service, which knows the accounts of this computer (accounts.mjs).
+  accountHome(session) { return session.account && !session.remote ? this.accounts?.home(session.agent, session.account) : undefined; }
+  // Reading a history must not fail because its account was removed.
+  knownHome(session) { try { return this.accountHome(session); } catch { return undefined; } }
 
   async hydrate(session) {
     if (session.hydrating) return session.hydrating;
@@ -141,10 +147,12 @@ export class Sessions extends EventEmitter {
       // Without a choice the tab joins its project; null keeps it outside any group.
       group: options.group === undefined && this.autoGroup?.() ? this.projectGroup(cwd) : groupLabel(options.group),
       status: 'starting', nativeId: options.resumeId || (agent === 'claude' ? randomUUID() : null),
+      account: options.remote || !options.account || options.account === 'main' ? undefined : options.account,
       remote: options.remote ? { ...options.remote } : undefined, sync: options.sync,
       open: true, pinned: false, updatedAt: now, preview: '', hasConversation: !!options.resumeId || !!options.initialPrompt, restoreError: null,
       attention: false, cols: Math.min(500, Math.max(20, options.cols || 90)), rows: Math.min(200, Math.max(5, options.rows || 32)),
     });
+    session.home = this.accountHome(session);
     this.items.set(session.id, session);
     await this.hydrate(session);
     // A first message and its readable folder apply to this launch only, never to a resume.
@@ -184,7 +192,9 @@ export class Sessions extends EventEmitter {
 
   async launch(session, resumeId, nativeWatch, first = {}) {
     session.contextUsage = unknownContext(session.agent);
-    let env = childEnvironment(this.repo);
+    // The account's folder: its sign-in, history and settings. A removed one is refused here.
+    session.home = this.accountHome(session);
+    let env = accountEnvironment(session.agent, session.home, childEnvironment(this.repo));
     let opencodeMajor;
     // What a chat elsewhere needs is looked up there, not on this computer.
     if (session.remote) await this.remote.prepare(session);
@@ -209,6 +219,9 @@ export class Sessions extends EventEmitter {
     if (session.agent === 'codex') env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE = `mrmak_chat_${session.id}`;
     if (session.terminal) this.resetTerminal(session);
     const proc = pty.spawn(command.file, command.args, ptyOptions({ cwd: session.cwd, env, cols: session.cols, rows: session.rows }));
+    // node-pty leaves write errors on Windows unhandled. One terminal that takes no input
+    // must not stop the service with every other chat: only this one is closed and can resume.
+    proc._agent?.inSocket?.on('error', () => { if (session.process === proc) try { proc.kill(); } catch { /* It has already ended. */ } });
     session.process = proc;
     session.deviceReplies?.dispose();
     // Inactive tabs still have a terminal: answer device queries without needing
@@ -734,7 +747,7 @@ export class Sessions extends EventEmitter {
     return publicSession(session);
   }
   async nativeBoundary(session, resumeId) {
-    const file = !resumeId || session.remote && session.agent !== 'claude' ? null : session.agent === 'codex' ? await codexTranscript(resumeId) : session.agent === 'claude' ? await claudeChatFile(session, resumeId) : session.agent === 'antigravity' ? await antigravityTranscript(resumeId) : null;
+    const file = !resumeId || session.remote && session.agent !== 'claude' ? null : session.agent === 'codex' ? await codexTranscript(resumeId, { home: session.home }) : session.agent === 'claude' ? await claudeChatFile(session, resumeId) : session.agent === 'antigravity' ? await antigravityTranscript(resumeId) : null;
     return file ? { file, offset: (await stat(file).catch(() => null))?.size || 0 } : null;
   }
   stop(id) { const session = this.get(id); this.requestStop(session); return { stopped: !!session.process }; }
@@ -761,6 +774,7 @@ export class Sessions extends EventEmitter {
     if (session.stopping) await session.stopping;
     if (session.process) return publicSession(session);
     if (!session.open && this.active().length >= 80) throw new Error('Close a tab before opening another.');
+    session.home = this.accountHome(session);
     await this.hydrate(session);
     if (!nativeId) await this.recoverNative(session);
     let resumeId = nativeId || session.nativeId;

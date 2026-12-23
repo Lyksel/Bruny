@@ -422,3 +422,24 @@ test('report list carries a valid cover, phase and progress, and drops anything 
   await gateway.revoke(device.pending.id);
   assert.equal((await fetch(`${gateway.origin}${byId('good').cover}`, { headers: { Cookie: device.cookie } })).status, 401);
 });
+
+test('a phone chooses the computer, uses the plus of a project and answers questions', async t => {
+  const { gateway, request, pair, session, repo: cwd } = await fixture(t), device = await pair(), started = [];
+  Object.assign(session, { group: 'Game', cwd });
+  gateway.startChat = async data => {
+    started.push(data);
+    if (data.commit === undefined) throw Object.assign(new Error('1 file is not committed yet.'), { status: 409, details: { kind: 'uncommitted', host: 'Mini server', total: 1, files: ['boss.gd'], held: [] } });
+    return { id: 'new' };
+  };
+  const asked = await request('/sessions', { quick: true, group: 'Game', cwd }, device.cookie);
+  assert.equal(asked.status, 409); assert.equal(asked.data.details.kind, 'uncommitted'); assert.deepEqual(started[0], { quick: true, cwd, group: 'Game' });
+  // Only answers and the chosen computer come along: a phone cannot raise permissions or add a hidden prompt.
+  const answered = await request('/sessions', { quick: true, group: 'Game', cwd, commit: true, bypass: true, initialPrompt: 'hidden', location: 'mini-id' }, device.cookie);
+  assert.equal(answered.status, 201); assert.deepEqual(started[1], { commit: true, location: 'mini-id', quick: true, cwd, group: 'Game' });
+  assert.equal((await request('/sessions', { quick: true, group: 'Other', cwd }, device.cookie)).status, 400);
+  assert.equal((await request('/sessions', { quick: true, group: 'Game', cwd: path.dirname(cwd) }, device.cookie)).status, 400);
+  assert.equal((await request('/sessions', { quick: true, group: 'Game', cwd })).status, 401);
+  // An agent that is only installed on another computer can be chosen for it.
+  const elsewhere = await request('/sessions', { agent: 'kimi', name: 'Level ideas', location: 'mini-id', commit: false }, device.cookie);
+  assert.equal(elsewhere.status, 201, elsewhere.data.error); assert.equal(started[2].location, 'mini-id'); assert.equal(started[2].fill, true); assert.equal(started[2].bypass, undefined);
+});

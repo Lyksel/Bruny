@@ -41,7 +41,7 @@ def verified(file, size, digest):
             sha.update(chunk)
     return sha.hexdigest() == digest
 
-def download(file, url, size, digest, opener=urllib.request.urlopen):
+def download(file, url, size, digest, opener=urllib.request.urlopen, received=lambda total: None):
     if verified(file, size, digest):
         return
     file.parent.mkdir(parents=True, exist_ok=True)
@@ -55,6 +55,7 @@ def download(file, url, size, digest, opener=urllib.request.urlopen):
                 if total > size:
                     raise RuntimeError('Unexpected download size: ' + file.name)
                 output.write(chunk)
+                received(total)
         if not verified(temporary, size, digest):
             raise RuntimeError('Incomplete or changed model download: ' + file.name)
         temporary.replace(file)
@@ -99,7 +100,16 @@ def tls_context():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('feature', choices=MODELS)
+    parser.add_argument('--progress', action='store_true', help='Print PROGRESS lines for the app.')
     args = parser.parse_args()
+    shown = [None]
+
+    def progress(step, percent=None):
+        line = f'PROGRESS {step}' + ('' if percent is None else f' {percent}')
+        if args.progress and line != shown[0]:
+            shown[0] = line
+            print(line, flush=True)
+
     if too_old := macos_too_old(args.feature):
         parser.error(too_old)
     if not (3, 10) <= sys.version_info[:2] <= (3, 12):
@@ -117,28 +127,35 @@ def main():
     root = Path(__file__).resolve().parent.parent / '.cache' / args.feature
     root.mkdir(parents=True, exist_ok=True)
     python = python_path(root)
-    if not python.exists():
-        venv.EnvBuilder(with_pip=True).create(root / 'venv')
+    progress('packages')
+    # A run that was interrupted can leave a Python without pip behind.
+    if not python.exists() or subprocess.run([str(python), '-m', 'pip', '--version'], capture_output=True).returncode:
+        venv.EnvBuilder(with_pip=True, clear=True).create(root / 'venv')
     # Fail fast with 'no matching distribution' instead of a long source build on a Mac.
     binary = ['--only-binary', 'av,onnxruntime,ctranslate2'] if sys.platform == 'darwin' else []
     subprocess.run([str(python), '-m', 'pip', 'install', *binary, *PACKAGES[args.feature]], check=True)
     opener = functools.partial(urllib.request.urlopen, context=tls_context())
+    whole, before = sum(item[2] for item in MODELS[args.feature]), 0
     for name, url, size, digest in MODELS[args.feature]:
+        done = before
+        progress('model', done * 100 // whole)
         print('Verifying ' + name, flush=True)
         try:
-            download(root / name, url, size, digest, opener)
+            download(root / name, url, size, digest, opener, lambda total, done=done: progress('model', (done + total) * 100 // whole))
+            before += size
         except urllib.error.URLError as error:
             if sys.platform == 'darwin' and isinstance(error.reason, ssl.SSLCertVerificationError):
                 sys.exit('TLS certificate verification failed. With the python.org installer, run'
                          ' "Install Certificates.command" in /Applications/Python 3.12, or use Homebrew python@3.12; then rerun.')
             raise
+    progress('check')
     if args.feature == 'dictation':
         probe = 'from faster_whisper import WhisperModel; import sys; WhisperModel(sys.argv[1], device="cpu", compute_type="int8", local_files_only=True)'
         subprocess.run([str(python), '-c', probe, str(root / 'model')], check=True)
     else:
         probe = 'from kokoro_onnx import Kokoro; import sys; Kokoro(sys.argv[1],sys.argv[2])'
         subprocess.run([str(python), '-c', probe, str(root / 'kokoro-v1.0.int8.onnx'), str(root / 'voices-v1.0.bin')], check=True)
-    print('Local voice is ready. Refresh Phone settings to select it. No app restart performed.')
+    print('Local voice is ready. Select it in Bruny under Settings, Speech. No app restart performed.')
 
 if __name__ == '__main__':
     main()

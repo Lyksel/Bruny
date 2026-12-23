@@ -224,6 +224,40 @@ try {
     assert.deepEqual(layout.filter(box => box.left < -1 || box.right > width + 1 || box.scroll > box.client + 1), [], `Chat list stays in bounds at ${width}px: ${JSON.stringify(layout)}`);
   }
   await phone.setViewportSize({ width: 390, height: 844 });
+  // The plus of a project asks where to run once there is a second computer. The PC's usual one is chosen.
+  {
+    const call = (route, data, method = 'POST') => fetch(`${service.origin}/api${route}`, { method, headers: { Authorization: `Bearer ${service.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(data) }).then(response => response.json());
+    const { test, status } = service.remote, start = service.mobile.startChat, started = [];
+    service.remote.test = async place => ({ ...place, system: 'posix', agents: [] });
+    service.remote.status = async place => ({ ...place, reachable: true, continues: true, agents: ['claude', 'codex'], error: null });
+    service.mobile.startChat = async data => { started.push(data); throw new Error('Stopped by the test.'); };
+    const { id } = await call('/computers', { name: 'Mini server', host: 'miniserver', user: 'owner' });
+    await call('/groups/by-project', {});
+    await phone.getByRole('button', { name: 'Reconnect', exact: true }).click();
+    const where = phone.getByRole('dialog', { name: 'Where should it run?' });
+    await expect(async () => { await phone.getByRole('button', { name: /^New chat in / }).first().click(); await where.waitFor({ timeout: 1000 }); }).toPass({ timeout: 10000 });
+    await expect(where.getByRole('radio', { name: /Mini server/ })).toHaveAttribute('aria-checked', 'true');
+    await phone.screenshot({ path: path.join(repo, 'phone-where.png') });
+    await where.getByRole('button', { name: /^Start / }).click(); await expect.poll(() => started.length).toBe(1);
+    assert.equal(started[0].location, id); assert.equal(started[0].quick, true); assert.equal(started[0].bypass, undefined);
+    await phone.getByRole('button', { name: 'Dismiss start error' }).click();
+    // With several accounts and no other computer it asks for the account, with its limits but not its address.
+    const work = 'aaaaaaaa-0000-4000-8000-000000000001', { check } = service.accounts, agent = (await fetch(`${service.origin}/api/bootstrap`, { headers: { Authorization: `Bearer ${service.token}` } }).then(response => response.json())).settings.defaultAgent;
+    await call('/computers', { id }, 'DELETE');
+    service.accounts.items.push({ id: work, agent, name: 'Work' }); service.accounts.check = async (_agent, account) => ({ state: 'ready', email: 'private@example.test', limits: account === work ? [{ label: '5 hours', used: 12, resetsAt: null }, { label: 'Week', used: 34, resetsAt: null }] : [] });
+    await phone.getByRole('button', { name: 'Reconnect', exact: true }).click();
+    const which = phone.getByRole('dialog', { name: 'Which account?' });
+    await expect(async () => { await phone.getByRole('button', { name: /^New chat in / }).first().click(); await which.waitFor({ timeout: 1000 }); }).toPass({ timeout: 10000 });
+    await which.getByRole('radio', { name: /^Work.*5 hours 12% · Week 34% used/ }).click(); await phone.screenshot({ path: path.join(repo, 'phone-account.png') });
+    assert.equal((await phone.content()).includes('private@example.test'), false);
+    await which.getByRole('button', { name: /^Start / }).click(); await expect.poll(() => started.length).toBe(2); assert.equal(started[1].account, work);
+    await phone.getByRole('button', { name: 'Dismiss start error' }).click();
+    await phone.getByRole('button', { name: 'New chat', exact: true }).click(); await expect(phone.locator('.mobile-modal label').filter({ hasText: /^Account/ }).locator('option')).toHaveCount(2); await phone.getByRole('button', { name: 'Close new chat' }).click();
+    service.accounts.items.pop(); service.accounts.check = check;
+    await call('/groups/by-project', {});
+    Object.assign(service.remote, { test, status }); service.mobile.startChat = start;
+    await phone.getByRole('button', { name: 'Reconnect', exact: true }).click();
+  }
   await phone.screenshot({ path: path.join(repo, 'phone-chats.png') });
   // Browser eligibility is simulated; the native Android installation remains a phone check.
   await phone.evaluate(() => {
@@ -893,7 +927,7 @@ try {
   await phone.getByRole('button', { name: 'Chats', exact: true }).click();
   await phone.getByRole('button', { name: 'Back to chats', exact: true }).click();
   await phone.getByRole('button', { name: /Game animations/ }).click();
-  await desktop.getByRole('button', { name: 'Close mobile access', exact: true }).click();
+  await desktop.getByRole('button', { name: 'Close settings', exact: true }).click();
   await desktop.locator(`[data-chat-tab="${ids[0]}"] [role="tab"]`).click();
   await input.fill('Keep this draft after closing.');
   phone.once('dialog', dialog => dialog.dismiss());
@@ -914,7 +948,7 @@ try {
   const originalLaunch = service.sessions.launch;
   service.sessions.launch = async session => { assert.equal(session.id, ids[0]); session.process = { write: data => writes.push({ id: session.id, data }), resize() {} }; session.status = 'running'; service.sessions.changed(session); };
   await phone.getByRole('button', { name: 'Resume chat', exact: true }).click();
-  await phone.getByRole('button', { name: 'Resume chat', exact: true }).waitFor({ state: 'detached' });
+  await phone.locator('.mobile-resume').waitFor({ state: 'detached' });
   service.sessions.launch = originalLaunch;
   assert.equal(service.sessions.get(ids[0]).open, true);
   await desktop.locator(`[data-chat-tab="${ids[0]}"]`).waitFor();

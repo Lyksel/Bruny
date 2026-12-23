@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bruny-chats" x1="36" y1="24" x2="92" y2="100" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5fe3c4"/>
+      <stop offset="1" stop-color="#4f9dff"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#17132e"/>
+  <path d="M43 27V77A22 22 0 1 0 65 55H43" stroke="url(#bruny-chats)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

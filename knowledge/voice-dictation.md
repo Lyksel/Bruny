@@ -7,6 +7,7 @@ You can use either, both or neither.
 Bruny now has built-in microphone dictation for desktop chats, the Mak composer,
 and mobile. See [setup and behavior](../docs/mobile-access.md#voice-input).
 Install free local faster-whisper and its multilingual small model once with
+**Set up** under Settings > Speech in Bruny. The same setup runs in a terminal with
 Python 3.10-3.12: `python scripts/setup-local-voice.py dictation` on Windows
 (`scripts/setup-local-dictation.ps1` wraps the same command). On macOS, run
 `brew install python@3.12`, then `python3.12 scripts/setup-local-voice.py dictation`;

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import type { AgentId, AgentInfo } from './types'
 import { AgentLogo } from './Icons'
 
-const agentNote = (item: AgentInfo) => !item.available ? 'Not installed' : item.id === 'shell' ? 'Local terminal' : item.id === 'opencode' ? 'Your providers' : 'Your CLI account'
+const agentNote = (item: AgentInfo) => !item.available ? item.appOnly ? 'App found, terminal program missing' : 'Not installed' : item.id === 'shell' ? 'Local terminal' : item.id === 'opencode' ? 'Your providers' : 'Your CLI account'
 
 // One row for the usual agent instead of a grid of six. The list is portaled so the
 // dialog's scroll area cannot clip it, and opens upward when there is no room below.

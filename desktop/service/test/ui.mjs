@@ -81,7 +81,8 @@ try {
   await page.getByRole('button', { name: 'Toggle skills', exact: true }).click();
   await page.getByRole('treeitem', { name: /^example$/ }).click(); await page.getByRole('treeitem', { name: /^SKILL.md/ }).click();
   await page.getByRole('heading', { name: 'Example skill' }).waitFor();
-  await page.getByRole('button', { name: 'Toggle mcp', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.locator('.settings-dialog nav').getByRole('button', { name: 'MCP', exact: true }).click();
   await page.getByRole('heading', { name: 'fixture-tools', exact: true }).waitFor();
   assert.equal((await page.locator('.mcp-panel').innerText()).includes('private-ui-fixture-token'), false);
   await page.getByRole('button', { name: 'Check fixture-tools for Claude', exact: true }).click();
@@ -91,7 +92,7 @@ try {
   assert.equal(await page.locator('.mcp-server').count(), 1);
   await page.getByRole('combobox', { name: 'Filter MCP by scope' }).selectOption('project');
   await page.getByText('No MCP servers match these filters.', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Close MCP', exact: true }).click();
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click();
   await page.goto(service.urls.chats);
   async function setTerminalFontSize(size) {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();

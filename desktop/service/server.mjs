@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import { readFile, stat, realpath } from 'node:fs/promises';
@@ -8,8 +8,9 @@ import { parse as parseEnv } from 'dotenv';
 import { Sessions } from './sessions.mjs';
 import { Coordinator, openChatArguments } from './coordinator.mjs';
 import { Files, serveFile } from './files.mjs';
-import { importFile, dragFiles, moveFile, recyclePath, MAX_FILE_BYTES } from './file-transfers.mjs';
-import { AGENTS, inventory } from './agents.mjs';
+import { copyFiles, importFile, dragFiles, moveFile, recyclePath, MAX_FILE_BYTES } from './file-transfers.mjs';
+import { AGENTS, childEnvironment, inventory } from './agents.mjs';
+import { setupInfo } from './setup.mjs';
 import { Attachments, attachmentText, MAX_IMAGE_BYTES } from './attachments.mjs';
 import { ContextLibrary } from './context.mjs';
 import { groupLabel, taskTitle } from './titles.mjs';
@@ -40,10 +41,12 @@ import { isThemePreference } from './appearance.mjs';
 import { RemoteComputer, localPath, placeKey, remoteAddress } from './remote.mjs';
 import { commitAll, inspect, pullUpstream } from './project-git.mjs';
 import { setUpProject, surveyFolder } from './project-setup.mjs';
+import { Accounts, accountEnvironment } from './accounts.mjs';
+import { VoiceSetup } from './voice-setup.mjs';
 
 const listen = server => new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)); });
 
-export async function createService({ repo, uiDir, stateDir, token = secret(), native = () => {}, restoreSessions = false, mcpOptions, mobileOptions, remoteOptions }) {
+export async function createService({ repo, uiDir, stateDir, token = secret(), native = () => {}, restoreSessions = false, mcpOptions, mobileOptions, remoteOptions, accountsRoot, voiceSetupOptions }) {
   repo = await realpath(repo);
   stateDir ||= path.join(repo, '.mrmak');
   const dictation = mobileOptions?.dictation || new MobileDictation(repo);
@@ -57,6 +60,10 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   const integrations = await new IntegrationManager(stateDir).init();
   const mcp = new McpInventory(repo, mcpOptions);
   const sessions = await new Sessions(repo, stateDir).init();
+  const accounts = sessions.accounts = await new Accounts({ stateDir, root: accountsRoot, env: () => childEnvironment(), sessions: () => sessions.list(), changed: () => { followAccounts(); broadcast('accounts', { accounts: accounts.list() }); } }).init();
+  // Histories are read from the folder of the account a chat belongs to.
+  const followAccounts = () => { for (const session of sessions.items.values()) session.home = sessions.knownHome(session); };
+  followAccounts();
   const transcripts = new ConversationTranscripts();
   const fileInsights = new FileInsights();
   const conversationMedia = new ConversationMedia();
@@ -95,7 +102,14 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
     mobile?.broadcast({ type: 'dictation', dictation: info });
     return info;
   };
-  const projectList = () => recentProjects({ repo, sessions: sessions.list(), pinned: settings.pinnedProjects || [] });
+  const voiceSetup = new VoiceSetup(repo, {
+    ready: async id => id === 'dictation' ? !!(await dictation.status()).providers?.find(item => item.id === 'local')?.available : (await readAloud.status()).available,
+    changed: () => void voiceSetup.status().then(voice => broadcast('voice-setup', { voice })),
+    // Dictation that worked with nothing until now uses the new local model; a working paid choice stays.
+    finished: async id => { if (id !== 'dictation') return; const info = await dictation.status(); if (!info.available && info.provider !== 'off') await chooseDictation('local'); else { broadcast('dictation', { dictation: info }); mobile?.broadcast({ type: 'dictation', dictation: info }); } },
+    ...voiceSetupOptions,
+  });
+  const projectList = () => recentProjects({ repo, sessions: sessions.list(), pinned: settings.pinnedProjects || [], homes: { claude: accounts.homes('claude'), codex: accounts.homes('codex') } });
   let selectedId = sessions.active().some(item => item.id === settings.selectedId) ? settings.selectedId : sessions.active()[0]?.id || null;
   let workspaceRoute = settings.workspaceRoute || null;
   let settingsTimer;
@@ -113,7 +127,11 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   const send = (ws, type, value) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type, ...value })); };
   const broadcast = (type, value) => { for (const ws of clients) send(ws, type, value); };
   const nativeSettings = new NativeSettings(native, value => broadcast('native-settings', value));
-  const show = (window, extra = {}) => { native({ type: 'window', action: 'show', window }); broadcast('navigate', { window, ...extra }); };
+  // Chats is the main window and shows Workspace itself. `navigate` still names what should be seen.
+  const show = (window, extra = {}) => { native({ type: 'window', action: 'show', window: 'chats' }); broadcast('navigate', { window, ...extra }); };
+  // Agents installed while Bruny runs appear without a restart.
+  let knownAgents = '';
+  const refreshAgents = () => { const agents = inventory(), value = JSON.stringify(agents); if (knownAgents && value !== knownAgents) broadcast('agents', { agents }); knownAgents = value; return agents; };
   const focus = id => { sessions.get(id); selectedId = id; settings.selectedId = id; scheduleSettings(); show('chats', { sessionId: id }); return { selectedId: id }; };
   const registry = async () => readJson(path.join(repo, 'workspace', 'workspace.json'), { entities: [] });
   const workspace = new Workspace(repo, () => broadcast('workspace-changed', {}));
@@ -200,34 +218,33 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
       target.root = result.root; target.tmux = result.tmux;
       sync = sync && sync.state !== 'updated' ? sync : { state: result.state, message: [sync?.message, result.message].filter(Boolean).join(' ') || null, at: new Date().toISOString() };
     }
-    return sessions.create({ ...data, cwd, remote: target, sync });
+    // Without a choice a chat uses the account from Settings. Other computers have their own sign-in.
+    const usual = settings.defaultAccounts?.[data.agent];
+    return sessions.create({ ...data, cwd, account: target ? undefined : data.account ?? (accounts.find(data.agent, usual) ? usual : undefined), remote: target, sync });
   };
-  // How chats of a project start: what was fixed in Settings, or used there last.
-  const projectChoice = folder => {
-    const saved = settings.projects?.[projectKey(folder)];
-    if (saved) return saved;
-    const last = sessions.list().filter(item => item.agent !== 'shell' && projectKey(item.cwd) === projectKey(folder)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
-    if (!last) return {};
-    const place = last.remote && remote.known(last.remote)?.id;
-    return { agent: last.agent, bypass: last.bypass, ...(last.effort && { effort: last.effort }), ...(place && { place }) };
-  };
-  const remember = async (folder, choice, fixed = false) => {
-    const key = projectKey(folder), { [key]: before, ...others } = settings.projects || {};
-    if (before?.fixed && !fixed) return;
-    settings.projects = Object.fromEntries([...Object.entries(others), [key, { path: folder, ...choice, ...(fixed && { fixed: true }) }]].slice(-200));
+  // How chats of a project start, when that was fixed in Settings. Everything else uses the
+  // defaults; older versions also saved what was used last, which no longer counts.
+  const projectChoice = folder => { const saved = settings.projects?.[projectKey(folder)]; return saved?.fixed ? saved : {}; };
+  const fixProject = async (folder, choice) => {
+    const { [projectKey(folder)]: _before, ...others } = settings.projects || {};
+    settings.projects = Object.fromEntries([...Object.entries(others), [projectKey(folder), { path: folder, ...choice, fixed: true }]].slice(-200));
     await saveSettings(); broadcast('settings', { settings });
   };
+  const mcpFolder = id => { const chat = id && sessions.items.get(id); return [chat?.cwd || repo, chat?.home ? { [chat.agent]: chat.home } : undefined]; };
   const computersFor = async folder => {
     const [computers, top] = await Promise.all([Promise.all(remote.places().map(place => remote.status(place))), folder ? remote.root(folder) : null]);
-    return { computers, defaultPlace: settings.defaultPlace || 'local', ...(folder && { repository: !!top, choice: projectChoice(folder) }) };
+    return { computers, defaultPlace: settings.defaultPlace || 'local', accounts: accounts.list(), defaultAccounts: settings.defaultAccounts || {}, ...(folder && { repository: !!top, choice: projectChoice(folder) }) };
   };
   // A new chat from a window or the phone. `quick` is the plus of a project: it fills in
-  // everything that is not given and asks only when something could go wrong.
+  // everything that is not given from the project or the defaults in Settings.
   const startChat = async ({ quick, fill, ...data }) => {
     // `fill` is the phone, which shows only the agent and the computer.
     const cwd = expandHome(data.cwd || repo), choice = quick || fill ? projectChoice(cwd) : {};
     const wanted = { ...data, cwd, agent: data.agent || choice.agent || settings.defaultAgent, effort: data.effort || choice.effort || settings.defaultEffort, bypass: data.bypass ?? choice.bypass ?? settings.defaultBypass };
-    if (!data.location) {
+    if (!wanted.account && choice.account && (choice.agent || settings.defaultAgent) === wanted.agent && accounts.find(wanted.agent, choice.account)) wanted.account = choice.account;
+    // Everything else says where it wants to run; without that it stays here.
+    if (!data.location && !quick && !fill) wanted.location = 'local';
+    else if (!data.location) {
       const id = choice.place || settings.defaultPlace, place = id && id !== 'local' && wanted.agent !== 'shell' ? remote.place(id) : null;
       const there = place && await remote.status(place);
       const problem = !there ? null : !there.reachable ? there.error : !there.agents.includes(wanted.agent) ? `${AGENTS.find(item => item.id === wanted.agent)?.label} is not installed on ${place.name}.` : null;
@@ -235,9 +252,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
       if (problem && choice.place) throw question(problem, { kind: 'place', host: place.name, message: problem });
       wanted.location = place && !problem && (choice.place || await remote.root(cwd)) ? place.id : 'local';
     }
-    const session = await openChat({ ...wanted, ask: true });
-    if (!quick && wanted.agent !== 'shell') await remember(cwd, { agent: wanted.agent, effort: wanted.effort, bypass: wanted.bypass === true, place: wanted.location });
-    return session;
+    return openChat({ ...wanted, ask: true });
   };
   // A chat on this computer that combines two versions of the same files.
   const combineWork = async cwd => {
@@ -392,7 +407,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         if (method === 'POST' && url.pathname === '/api/mobile/revoke') return json(response, 200, await mobile.revoke(data.id));
         if (method === 'GET' && url.pathname === '/api/bootstrap') {
           const keys = parseEnv(await readFile(path.join(repo, '.env'), 'utf8').catch(() => ''));
-          return json(response, 200, { repo, contentBase: `${files.origin}/view/${files.repoGrant}`, agents: inventory(), sessions: sessions.list(), settings, remote: remote.overview(), selectedId, notices, coordinator: coordinator.state, voice: { configured: !!(keys.OPENAI_API_KEY || keys.OPENAI_KEY || process.env.OPENAI_API_KEY), owner: voiceOwner }, voiceHistory, operations: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-30) });
+          return json(response, 200, { repo, contentBase: `${files.origin}/view/${files.repoGrant}`, agents: refreshAgents(), accounts: accounts.list(), sessions: sessions.list(), settings, remote: remote.overview(), selectedId, notices, coordinator: coordinator.state, voice: { configured: !!(keys.OPENAI_API_KEY || keys.OPENAI_KEY || process.env.OPENAI_API_KEY), owner: voiceOwner }, voiceHistory, operations: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-30) });
         }
         if (method === 'GET' && url.pathname === '/api/workspace') return json(response, 200, await registry());
         if (method === 'POST' && url.pathname === '/api/workspace/cards') return json(response, 201, await cards.create(data));
@@ -416,8 +431,31 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         if (method === 'GET' && url.pathname === '/api/integrations') return json(response, 200, { providers: integrations.list(), bindings: integrations.bindings.map(({ providerId, externalId, workspaceId, boundAt }) => ({ providerId, externalId, workspaceId, boundAt })) });
         if (method === 'POST' && url.pathname === '/api/integrations/bind') return json(response, 200, await integrations.bind(data));
         if (method === 'GET' && url.pathname === '/api/native/settings') return json(response, 200, nativeSettings.value);
-        if (method === 'GET' && url.pathname === '/api/mcp') return json(response, 200, await mcp.list());
-        if (method === 'POST' && url.pathname === '/api/mcp/check') return json(response, 200, await mcp.check(data.id));
+        if (method === 'GET' && url.pathname === '/api/mcp') return json(response, 200, await mcp.list(...mcpFolder(url.searchParams.get('session'))));
+        if (method === 'GET' && url.pathname === '/api/agents') return json(response, 200, refreshAgents());
+        if (method === 'GET' && url.pathname === '/api/setup') { refreshAgents(); return json(response, 200, await setupInfo({ env: childEnvironment(), settings, remote, accounts })); }
+        if (method === 'GET' && url.pathname === '/api/accounts') return json(response, 200, { accounts: await accounts.overview({ fresh: url.searchParams.has('fresh') }) });
+        if (method === 'POST' && url.pathname === '/api/accounts') return json(response, 201, await accounts.add(data));
+        if (method === 'PATCH' && url.pathname === '/api/accounts') { await accounts.rename(data.agent, data.id, data.name); return json(response, 200, { renamed: true }); }
+        if (method === 'DELETE' && url.pathname === '/api/accounts') {
+          await accounts.remove(data.agent, data.id);
+          if (settings.defaultAccounts?.[data.agent] === data.id) delete settings.defaultAccounts[data.agent];
+          for (const item of Object.values(settings.projects || {})) if (item.account === data.id) delete item.account;
+          await saveSettings(); broadcast('settings', { settings });
+          return json(response, 200, { removed: true });
+        }
+        if (method === 'POST' && url.pathname === '/api/accounts/default') {
+          if (!accounts.find(data.agent, data.id)) throw new Error('This account no longer exists.');
+          settings.defaultAccounts = { ...settings.defaultAccounts, [data.agent]: data.id };
+          await saveSettings(); broadcast('settings', { settings }); return json(response, 200, settings.defaultAccounts);
+        }
+        if (method === 'POST' && url.pathname === '/api/accounts/sign-in') return json(response, 200, accounts.signIn(data.agent, data.id));
+        if (method === 'DELETE' && url.pathname === '/api/accounts/sign-in') { await accounts.cancel(data.agent, data.id); return json(response, 200, { cancelled: true }); }
+        if (method === 'POST' && url.pathname === '/api/accounts/code') { accounts.code(data.agent, data.id, data.code); return json(response, 200, { sent: true }); }
+        if (method === 'GET' && url.pathname === '/api/voice-setup') return json(response, 200, await voiceSetup.status());
+        if (method === 'POST' && url.pathname === '/api/voice-setup') { voiceSetup.start(data.id); return json(response, 200, await voiceSetup.status()); }
+        if (method === 'DELETE' && url.pathname === '/api/voice-setup') { await voiceSetup.cancel(data.id); return json(response, 200, await voiceSetup.status()); }
+        if (method === 'POST' && url.pathname === '/api/mcp/check') return json(response, 200, await mcp.check(data.id, ...mcpFolder(data.session)));
         if (method === 'POST' && url.pathname === '/api/native/settings') return json(response, 200, await nativeSettings.set(data.winKey));
         if (method === 'GET' && url.pathname === '/api/recent-projects') return json(response, 200, await projectList());
         if (method === 'POST' && url.pathname === '/api/recent-projects/pin') {
@@ -451,6 +489,18 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           const paths = await dragFiles(data.paths);
           native({ type: 'drag-files', window: 'workspace', paths });
           return json(response, 200, { requested: true });
+        }
+        if (method === 'POST' && url.pathname === '/api/files/copy') {
+          const result = await copyFiles(data.paths, data.folder);
+          for (const item of result.copied) await integrations.publish('artifact', { kind: 'imported', ...item });
+          if (result.copied.length) broadcast('workspace-changed', {});
+          return json(response, 200, result);
+        }
+        // The app shell reports a finished drag or a move to the trash to the second window only.
+        if (method === 'POST' && url.pathname === '/api/native/result') {
+          if (!['mrmak-native-drag-result', 'mrmak-recycle-result'].includes(data.name)) throw new Error('Unknown result');
+          broadcast('native-result', { name: data.name, detail: data.detail && typeof data.detail === 'object' ? data.detail : {} });
+          return json(response, 200, { passed: true });
         }
         if (method === 'POST' && url.pathname === '/api/files/move') {
           const result = await moveFile(data.path, data.folder);
@@ -500,13 +550,14 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           const folder = url.searchParams.get('path');
           return json(response, 200, await computersFor(folder && expandHome(folder)));
         }
-        // Fixes how a project's chats start, or goes back to what was used last.
+        // Fixes how a project's chats start, or goes back to the defaults.
         if (method === 'POST' && url.pathname === '/api/projects/defaults') {
           if (typeof data.path !== 'string' || !path.isAbsolute(data.path)) throw new Error('Choose a project folder.');
           if (data.values === null) { const { [projectKey(data.path)]: _removed, ...others } = settings.projects || {}; settings.projects = others; await saveSettings(); broadcast('settings', { settings }); return json(response, 200, projectChoice(data.path)); }
-          const { agent, effort, bypass, place } = data.values || {};
+          const { agent, effort, bypass, place, account } = data.values || {};
           if (!AGENTS.some(item => item.id === agent && item.id !== 'shell') || !workerEfforts.includes(effort) || typeof bypass !== 'boolean' || place !== 'local' && !remote.place(place)) throw new Error('Choose an agent, effort and computer from the lists.');
-          await remember(data.path, { agent, effort, bypass, place }, true);
+          if (account !== undefined && !accounts.find(agent, account)) throw new Error('Choose an account of this agent.');
+          await fixProject(data.path, { agent, effort, bypass, place, ...(account && { account }) });
           return json(response, 200, projectChoice(data.path));
         }
         // Adds a computer, or changes the one named by `id`, after a successful test.
@@ -576,9 +627,12 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
             const session = sessions.get(id);
             const value = await conversationMedia.present(await transcripts.read(session), session, 'desktop', grant => `/media/${session.id}/${grant}`);
             // Bruny answers Claude Code's cache warning itself while it applies a footer model change.
-            return json(response, 200, { ...value, prompt: session.process && !switchingModel(id) ? await readPrompt(sessions, id) : null });
+            const reply = { ...value, prompt: session.process && !switchingModel(id) ? await readPrompt(sessions, id) : null };
+            // The window asks every two seconds. Without news it gets one line instead of the whole conversation.
+            const revision = createHash('sha256').update(JSON.stringify(reply)).digest('base64url').slice(0, 22);
+            return json(response, 200, url.searchParams.get('known') === revision ? { unchanged: true, revision } : { ...reply, revision });
           }
-          if (method === 'GET' && action === 'commands') { const session = sessions.get(id); return json(response, 200, await chatCommands(session.agent, session.cwd, mcpOptions)); }
+          if (method === 'GET' && action === 'commands') { const session = sessions.get(id); return json(response, 200, await chatCommands(session.agent, session.cwd, { ...mcpOptions, env: accountEnvironment(session.agent, session.home, mcpOptions?.env) })); }
           if (method === 'GET' && action === 'stats') {
             const session = sessions.get(id);
             const { supported, userMessages = 0, truncated = false, model = null, effort = null, modelName = null } = await liveStats(session, await transcripts.read(session), stateDir);
@@ -671,7 +725,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   });
   const origin = await listen(server);
   files.uiOrigin = origin;
-  mobile = await new MobileGateway({ ...mobileOptions, transcripts, readAloud, dictation, chooseDictation, repo, uiDir, stateDir, sessions, attachments, closeChat, startChat, computersFor, combineWork, resumeChat: (id, given) => resumeChat(id, { ...given, ask: true }), attachmentPaths: async (session, paths) => session.remote ? remote.paths(session, paths) : paths, settings: () => settings, changed: state => broadcast('mobile-state', { mobile: state }) }).init();
+  mobile = await new MobileGateway({ ...mobileOptions, transcripts, readAloud, dictation, chooseDictation, repo, uiDir, stateDir, sessions, attachments, closeChat, startChat, computersFor, accounts, combineWork, resumeChat: (id, given) => resumeChat(id, { ...given, ask: true }), attachmentPaths: async (session, paths) => session.remote ? remote.paths(session, paths) : paths, settings: () => settings, changed: state => broadcast('mobile-state', { mobile: state }) }).init();
   const wss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
   server.on('upgrade', (request, socket, head) => {
     const url = new URL(request.url, origin);
@@ -710,13 +764,13 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   if (restoreSessions) remote.watch();
   const restoreTimer = restoreSessions ? setTimeout(() => sessions.restore().catch(error => sessions.emit('service-error', error)), 100) : null;
   return {
-    origin, contentOrigin: files.origin, token, sessions, remote, coordinator, quick, workspace, cards, files, projects, knowledge, integrations, mobile,
+    origin, contentOrigin: files.origin, token, sessions, remote, coordinator, quick, workspace, cards, files, projects, knowledge, integrations, mobile, accounts, voiceSetup,
     urls: { workspace: `${origin}/?desktop=1&surface=workspace&token=${token}`, chats: `${origin}/?desktop=1&surface=chats&token=${token}` },
       nativeMessage: event => nativeSettings.receive(event),
       async close() {
         if (closing) return; closing = true; mcp.close(); nativeSettings.close(); await files.writes.catch(() => {});
       watcher?.close(); clearTimeout(restoreTimer); coordinator.close(); clearTimeout(settingsTimer); await saveSettings(); await transcriptSave; await quick.saves; await workspace.writes;
-      dictation.close(); await mobile.close();
+      await voiceSetup.close(); await accounts.close(); dictation.close(); await mobile.close();
       for (const ws of wss.clients) ws.terminate();
       wss.close(); await sessions.close(); await remote.close();
       server.closeAllConnections(); contentServer.closeAllConnections();

@@ -2,12 +2,20 @@
 
 ## Unreleased
 
+- Keep several Claude Code and Codex accounts under **Settings > Accounts** and choose one for every new chat, for a project or as the default, on the phone too. The page shows how much of each limit is used. Bruny never switches accounts by itself. See [Several accounts](docs/accounts.md).
+- Set up local dictation and Read aloud with one button under **Settings > Speech**. Bruny uses a suitable Python from this computer or fetches one for itself, and shows the progress.
+- Start with the chat. **Workspace** opens cards, reports and files in the same window, and **Chat** returns to the conversation with its draft. A second window is optional.
+- Move the Workspace and MCP pages into the one Settings dialog. MCP also shows the servers of the open chat's project.
+- Add **Settings > What is missing**: which agents, sign-ins and tools this and your other computers still need, with the official line to type. An installed app without its terminal program, such as Antigravity's, is named as such, and new installs appear without a restart.
+- Start every new chat with the defaults from Settings. Choosing something else once no longer changes them, and what was used last in a project no longer counts.
+- Ask **Where should it run?** after the plus of a project when there is more than one computer, on the phone too. The usual computer is chosen; Enter starts.
+- Do less work: an unchanged conversation is no longer sent again every two seconds, events of other chats no longer redraw the open one, long conversations show their newest messages first, and a Workspace nobody opened loads nothing.
 - Rename the app to **Bruny**, with its own logo for both windows, the taskbar, the phone and macOS. Chats, settings and the `.mrmak` folder stay where they are.
-- Give every action in Chats a word next to its icon, all in one bar: New chat, Find, History, the state of your computers, Talk, Cards, Settings and **Quit**.
+- Give every action in Chats a word next to its icon, all in one bar: New chat, Find, History, the state of your computers, Talk, Workspace, Settings and **Quit**.
 - Ask three questions in New chat: what it is about, which project, who does the work. The rest stays under **More options**.
-- Open every setting from the Chats window: Computers, Phone, Projects, This chat, All chats, Appearance and Speech. The Options menu inside a chat is gone; right-click a tab for the quick ones.
+- Open every setting from the Chats window: Computers, Phone, Projects, This chat, All chats, Workspace, MCP, Appearance and Speech. The Options menu inside a chat is gone; right-click a tab for the quick ones.
 - Sort tabs into **projects** (formerly groups) by default. A tab taken out of its project stays out, and Settings turns it off.
-- Start a chat with the **plus** next to a project's name: same folder, agent, effort, permissions and computer as last time there, or as fixed in Settings. On the phone too.
+- Start a chat with the **plus** next to a project's name: same folder, with your defaults or what is fixed for the project in Settings. On the phone too.
 - Use a more colorful Dark and Light theme, a color per project group and per card category.
 - Run Claude Code, Codex, OpenCode, Antigravity and Kimi chats on any number of other computers over SSH, with Linux, macOS or Windows, from the normal Chats window or the phone. Add them in Settings; New chat then asks **Where?**. Work comes back as Git commits, directly between your computers. Conflicts and unsaved files are never overwritten. See [other computers](docs/remote-computer.md).
 - Keep those chats working while this computer is off. They run in `tmux` there, commit after every turn, and reconnect by themselves.

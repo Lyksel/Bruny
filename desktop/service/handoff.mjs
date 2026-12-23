@@ -53,7 +53,7 @@ export class Handoffs {
     // A chat on another computer reads its own copy of the handoff.
     const source = session.remote ? await this.sessions.remote.upload(session.remote, file) : file;
     const next = await this.sessions.create({
-      agent: session.agent, cwd: session.cwd, ...(session.remote && { remote: session.remote }), bypass: session.bypass, effort: session.effort,
+      agent: session.agent, cwd: session.cwd, ...(session.remote && { remote: session.remote }), ...(session.account && { account: session.account }), bypass: session.bypass, effort: session.effort,
       name: englishTitle(`${session.name.replace(/ · continued$/, '')} · continued`, session.name),
       initialPrompt: `Continue the work from the previous chat '${session.name.replace(/"/g, "'")}'. First read its handoff: \`${source}\`. Then state the next step in one sentence and continue.`,
       readDir: session.remote ? undefined : folder,

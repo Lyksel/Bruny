@@ -75,10 +75,10 @@ try {
   await page.waitForResponse(response => /\/api\/sessions\/[^/]+\/messages$/.test(new URL(response.url()).pathname));
   await page.waitForTimeout(100);
   assert.ok(await page.getByRole('link', { name: 'OpenAI', exact: true }).evaluate(node => node === window.historyLink), 'an unchanged transcript poll must preserve rendered history');
-  const historyRoute = '**/api/sessions/*/messages';
+  const historyRoute = '**/api/sessions/*/messages*';
   await page.route(historyRoute, async route => {
-    const response = await route.fetch(), value = await response.json();
-    value.messages = value.messages.map(message => ({ ...message, text: message.text.replace('**Verified**', '**Updated**') }));
+    const response = await route.fetch({ url: route.request().url().split('?')[0] }), value = await response.json();
+    value.revision = 'updated'; value.messages = value.messages.map(message => ({ ...message, text: message.text.replace('**Verified**', '**Updated**') }));
     await route.fulfill({ response, json: value });
   });
   await expect(page.locator('.conversation-copy-text strong')).toHaveText('Updated');
@@ -103,7 +103,7 @@ try {
   // Keep an old rendered button while the CLI advances to a different command.
   showPrompt = true;
   await expect(page.locator('.conversation-prompt pre')).toHaveText('$ echo first');
-  const messagesRoute = '**/api/sessions/*/messages';
+  const messagesRoute = '**/api/sessions/*/messages*';
   await page.route(messagesRoute, route => route.abort());
   const before = writes.length; command = 'echo second';
   await page.getByRole('button', { name: '1 Yes, proceed', exact: true }).click();

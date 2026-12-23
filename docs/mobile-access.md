@@ -117,8 +117,14 @@ recording device until transcribed or discarded.
 
 ### Local voice setup on the computer
 
-Install Python 3.10-3.12 (3.12 recommended). From the repository folder on
-Windows, use these commands:
+Open **Settings > Speech** in Bruny on the computer and choose **Set up** next to
+Dictation or Read aloud. Bruny uses an installed Python 3.10-3.12; without one it
+fetches [uv](https://docs.astral.sh/uv/) and a Python of its own into
+`.cache/voice-tools`, and nothing else on the computer changes. You can keep
+working, cancel, or try again.
+
+The same setup also runs from a terminal. Install Python 3.10-3.12 (3.12
+recommended). From the repository folder on Windows, use these commands:
 
 ```sh
 python scripts/setup-local-voice.py dictation
@@ -147,8 +153,8 @@ Each command is optional. It creates a separate environment under `.cache`,
 installs pinned Python packages and verifies the model files against SHA-256
 checksums. Whisper's model download is about 486 MB; the reading model and
 voices total about 142 MB, plus Python dependencies. Setup checks that the
-model can load on your computer. It does not restart Bruny. Refresh Phone
-settings afterward and select your provider. Windows PowerShell wrappers
+model can load on your computer. It does not restart Bruny. Afterward, select your
+provider in Settings or Phone settings. Windows PowerShell wrappers
 `setup-local-dictation.ps1` and `setup-local-read-aloud.ps1` call the same setup.
 Nothing is downloaded automatically by opening the app.
 

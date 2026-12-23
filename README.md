@@ -7,11 +7,11 @@ Bruny has **two connected desktop windows**:
 - **Chats** is where you give tasks to Codex, Claude Code, Antigravity, OpenCode or Kimi. Each
   conversation runs in a real CLI terminal, with its own tab and saved history.
 - **Workspace** is where you review the results: project pages, research, images,
-  saved prompts and reports. Files, skills, MCP connections and settings sit
-  alongside your work.
+  saved prompts and reports, with your files and skills alongside.
 
-Keep the windows side by side, or minimize either one independently. You can
-leave Chats in view while working in Blender, a game engine or your browser.
+Bruny starts with the chat. **Workspace** at the top opens your cards and files in
+the same window, and **Chat** brings you back to where you were, draft included.
+Prefer both side by side? Choose **Window** in Workspace to open it on its own.
 
 **New in 0.6: [edit Workspace cards yourself](docs/editable-cards.md).** Add
 images, notes and prompts in Gallery or Research views. Agents use the same
@@ -173,9 +173,9 @@ returned as Git commits: [remote computer](docs/remote-computer.md).
   download them from the preview. In the desktop app, click a card's status dot
   to change its status or category, pin it, or archive it. Restore archived cards
   from search or Show archive; their files and tabs stay in place.
-- **Skills and tools within reach.** The right rail opens project skills,
-  knowledge, workflows, MCP connections, Settings and Help. See which MCP
-  connections come from the project and which come from your agent's global setup.
+- **Skills and tools within reach.** The right rail of Workspace opens project
+  skills, knowledge, workflows and Help. **Settings > MCP** shows which MCP
+  servers the agent of the open chat loads from its project and from its global setup.
 
 ![Workspace with the My Dream Game project open and the Files tree showing project knowledge and workflows](docs/assets/workspace-files.png)
 
@@ -189,7 +189,15 @@ and are separate installations, not bundled with Bruny.
 - [Install Claude Code CLI](https://code.claude.com/docs/en/setup)
 - [Install OpenCode](https://opencode.ai/docs/)
 - [Install Antigravity CLI](https://www.antigravity.google/docs/cli/install/)
-- [Install Kimi Code CLI](https://moonshotai.github.io/kimi-cli/)
+- [Install Kimi Code CLI](https://moonshotai.github.io/kimi-code/)
+
+The desktop app of an agent is not enough: Bruny starts its terminal program.
+**Settings > What is missing** checks every agent and your other computers, and
+shows the line to install or sign in. New installs appear without a restart.
+
+**Can I use several accounts?** Yes, for Claude Code and Codex. Add them under
+**Settings > Accounts** and choose one for every new chat. See
+[Several accounts](docs/accounts.md).
 
 **Do I need an API key?** No, not for Claude Code or Codex chats when you sign
 in with an eligible subscription. Bruny runs the real CLI with its existing
@@ -327,7 +335,7 @@ from a CLI subscription. The coordinator uses your Codex model configuration
 unless you set `MRMAK_COORDINATOR_MODEL` in `.env`.
 
 fal.ai, Higgsfield and other providers are optional and use your own accounts.
-MCP configuration starts empty. The MCP panel explains where connections are
+MCP configuration starts empty. **Settings > MCP** shows where connections are
 configured, including any global connections your existing agents already have.
 The research sample is a shortlist, not a claim that those tools are installed.
 

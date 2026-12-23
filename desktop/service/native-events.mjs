@@ -101,8 +101,9 @@ export function tailNativeFile(file, agent, onEvent, from = 0) {
   return () => { closed = true; clearInterval(timer); };
 }
 
-export async function claudeTranscript(cwd, nativeId) {
-  const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
+// `home` is the folder of a further account (accounts.mjs).
+export async function claudeTranscript(cwd, nativeId, home) {
+  const root = path.join(home || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
   const folders = await readdir(root).catch(() => []);
   // Claude names the folder after getcwd(). Chats saved before working folders
   // were stored resolved may hold a symlinked or differently normalised spelling.
@@ -117,6 +118,6 @@ export async function claudeTranscript(cwd, nativeId) {
 }
 
 // A chat on another computer has a local copy of its transcript (remote.mjs).
-export const claudeChatFile = async (session, nativeId = session.nativeId) => session.remote ? path.join(session.mirrorDir, `${nativeId}.jsonl`) : claudeTranscript(session.cwd, nativeId);
+export const claudeChatFile = async (session, nativeId = session.nativeId) => session.remote ? path.join(session.mirrorDir, `${nativeId}.jsonl`) : claudeTranscript(session.cwd, nativeId, session.home);
 
 export { codexTranscript } from './codex-history.mjs';

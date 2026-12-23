@@ -1,10 +1,11 @@
 import { useLayoutEffect } from 'react'
-import { surface } from '../desktop/client'
+import { useDesktopPart } from '../desktop/client'
 import { useWorkspaceTheme } from '../lib/workspace-theme'
 import { themePalette, themeVariables } from '../../desktop/service/appearance.mjs'
 
 export default function WorkspaceTheme() {
-  const { resolved } = useWorkspaceTheme(surface === 'chats' ? 'chat' : 'workspace')
+  const view = useDesktopPart(state => state.view)
+  const { resolved } = useWorkspaceTheme(view === 'chat' ? 'chat' : 'workspace')
   useLayoutEffect(() => {
     const root = document.documentElement
     root.dataset.themeSwitching = ''

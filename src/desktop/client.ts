@@ -1,5 +1,5 @@
-import { useSyncExternalStore } from 'react'
-import type { DesktopState, OpenQuestion, Preview, ServiceEvent } from './types'
+import { useRef, useSyncExternalStore } from 'react'
+import type { DesktopState, OpenQuestion, Preview, ServiceEvent, SettingsPage } from './types'
 import { anySignal } from '../lib/abort'
 
 const params = new URLSearchParams(window.location.search)
@@ -18,15 +18,33 @@ if (isDesktop && token) {
 const listeners = new Set<() => void>()
 const events = new Set<(event: ServiceEvent) => void>()
 let state: DesktopState = {
-  ready: false, connected: false, error: null, repo: '', contentBase: '', agents: [], sessions: [], selectedId: null, notices: [],
+  ready: false, connected: false, error: null, repo: '', contentBase: '', agents: [], accounts: [], sessions: [], selectedId: null, notices: [],
   settings: { defaultAgent: 'codex', defaultBypass: false }, coordinator: 'idle', voice: { configured: false, owner: null }, operations: [], preview: null, voiceHistory: [],
+  view: surface === 'chats' ? 'chat' : 'workspace', settingsPage: null, onTop: false,
 }
 let socket: WebSocket | null = null
 let started = false
 let reconnectTimer = 0
 const update = (values: Partial<DesktopState>) => { state = { ...state, ...values }; listeners.forEach(listener => listener()) }
 export const desktopState = () => state
-export const useDesktop = () => useSyncExternalStore(listener => { listeners.add(listener); return () => listeners.delete(listener) }, desktopState)
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+export const useDesktop = () => useSyncExternalStore(subscribe, desktopState)
+const sameFields = (a: unknown, b: unknown) => {
+  if (Object.is(a, b)) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b)) return false
+  const left = Object.entries(a), right = b as Record<string, unknown>
+  return left.length === Object.keys(b).length && left.every(([key, value]) => Object.is(value, right[key]))
+}
+/** Only the part a component shows. It is drawn again when that part changes, not on every event of every chat. */
+export function useDesktopPart<T>(pick: (state: DesktopState) => T): T {
+  const last = useRef<{ value: T } | null>(null)
+  // The previous object is returned while its fields are the same, as useSyncExternalStore requires.
+  return useSyncExternalStore(subscribe, () => {
+    const value = pick(state)
+    if (!last.current || !sameFields(last.current.value, value)) last.current = { value }
+    return last.current.value
+  })
+}
 export const onServiceEvent = (listener: (event: ServiceEvent) => void) => { events.add(listener); return () => { events.delete(listener) } }
 export const setPreview = (preview: Preview | null) => update({ preview })
 export const dismissError = () => update({ error: null })
@@ -94,6 +112,21 @@ export function selectChat(id: string) {
   update({ selectedId: id }); sendEvent({ type: 'selected', id })
   localStorage.setItem('mrmak.selectedChat', id)
 }
+// The Chats window shows Workspace itself; the second window is only for people who want both side by side.
+let routeRestored = false
+const restoreRoute = () => {
+  const route = state.settings.workspaceRoute
+  if (!routeRestored && !location.hash && route?.startsWith('#/')) history.replaceState(null, '', location.pathname + location.search + route)
+  routeRestored = true
+}
+export function showView(view: 'chat' | 'workspace') {
+  if (surface !== 'chats') { if (view === 'chat') void windowAction('chats'); return }
+  if (view === state.view) return
+  if (view === 'workspace') restoreRoute()
+  update({ view })
+}
+export const openSettings = (settingsPage: SettingsPage | null) => update({ settingsPage })
+export const keepOnTop = (onTop: boolean) => { update({ onTop }); void windowAction('chats', 'pin', onTop) }
 export const windowAction = (window: 'workspace' | 'chats', action = 'show', value?: boolean) => api('/window', { window, action, value }).catch(reportError)
 
 export async function startDesktop() {
@@ -102,7 +135,8 @@ export async function startDesktop() {
   try {
     const initial = await api<DesktopState>('/bootstrap')
     const selected = localStorage.getItem('mrmak.selectedChat')
-    if (surface === 'workspace' && !location.hash && initial.settings.workspaceRoute?.startsWith('#/')) history.replaceState(null, '', location.pathname + location.search + initial.settings.workspaceRoute)
+    update({ settings: initial.settings })
+    if (surface === 'workspace') restoreRoute()
     update({ ...initial, ready: true, error: null, selectedId: initial.sessions.some(item => item.id === selected) ? selected : initial.selectedId })
     connect()
   } catch (error) { started = false; reportError(error) }
@@ -129,16 +163,21 @@ function connect() {
       update({ operations: [...state.operations.filter(item => item.id !== operation.id), operation].slice(-50) })
     }
     if (event.type === 'settings' && event.settings) update({ settings: event.settings })
+    if (event.type === 'agents' && event.agents) update({ agents: event.agents })
+    if (event.type === 'accounts' && event.accounts) update({ accounts: event.accounts })
     if (event.type === 'remote' && event.remote) update({ remote: event.remote })
     if (event.type === 'notice' && event.notice) update({ notices: [...state.notices, event.notice].slice(-100) })
     if (event.type === 'voice-owner') update({ voice: { ...state.voice, owner: event.owner || null } })
     if (event.type === 'navigate') {
-      if (event.sessionId) selectChat(event.sessionId)
-      if (surface === 'workspace' && event.window === 'workspace') {
-        if (event.route !== undefined) { setPreview(null); location.hash = event.route || '' }
+      if (event.sessionId) { selectChat(event.sessionId); if (surface === 'chats') update({ view: 'chat' }) }
+      if (event.window === 'workspace') {
+        if (event.route !== undefined) { routeRestored = true; setPreview(null); location.hash = event.route || '' }
+        if (surface === 'chats') showView('workspace')
         if (event.preview) setPreview(event.preview)
       }
     }
+    // The app shell reports a drag or a move to the trash to the second window only; it passes the result on.
+    if (event.type === 'native-result' && surface === 'chats' && ['mrmak-native-drag-result', 'mrmak-recycle-result'].includes(event.name || '')) window.dispatchEvent(new CustomEvent(event.name!, { detail: event.detail }))
     if (event.type === 'workspace-changed') window.dispatchEvent(new Event('mrmak-workspace-changed'))
     events.forEach(listener => listener(event))
   }
@@ -149,6 +188,10 @@ function connect() {
     events.forEach(listener => listener({ type: 'disconnected' }))
   }
   socket.onerror = () => socket?.close()
+}
+
+if (isDesktop && surface === 'workspace') for (const name of ['mrmak-native-drag-result', 'mrmak-recycle-result']) {
+  window.addEventListener(name, event => { api('/native/result', { name, detail: (event as CustomEvent).detail }).catch(() => {}) })
 }
 
 // Exposing a capability through a DOM attribute would give report pages access to it.

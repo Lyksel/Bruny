@@ -6,7 +6,7 @@ import SystemEvent, { type SystemEventData } from './SystemEvent'
 import type { ChatSession } from '../desktop/types'
 import { groupColor, groupedChats } from '../desktop/chatOrder'
 import { placeName } from '../lib/places'
-import NewChat from './NewChat'
+import NewChat, { PlacePicker } from './NewChat'
 import { useStartChat } from './useStartChat'
 import { chatActivityLabel } from '../desktop/chatActivity'
 import { chooseMobileDictation, disconnectMobile, mobileApi, mobileEvent, reconnectMobile, onMobileEvent, selectMobileChat, startMobile, useMobile } from './client'
@@ -197,6 +197,7 @@ export default function MobileApp() {
   useEffect(() => { if (state.ready && state.authenticated && view === 'chat' && !session) setMobileView('list') }, [state.ready, state.authenticated, view, session])
   useEffect(() => state.authenticated ? installMobileBack() : undefined, [state.authenticated])
   function open(id: string) { selectMobileChat(id); setCloseError(''); setMobileView('chat') }
+  const [placing, setPlacing] = useState<{ group: string; cwd: string } | null>(null)
   const [adding, setAdding] = useState<string | null>(null), starting = useStartChat(open)
   const openRef = useRef(open)
   useEffect(() => { openRef.current = open })
@@ -229,10 +230,13 @@ export default function MobileApp() {
   if (!state.authenticated) return <div className="mobile-app"><Connect /></div>
   const items = [...state.sessions].filter(item => (history || item.open) && `${item.name} ${item.agent}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => Number(b.pinned) - Number(a.pinned) || (history ? b.updatedAt.localeCompare(a.updatedAt) : a.tabOrder - b.tabOrder))
   const card = (item: ChatSession) => <button className={`mobile-chat-card ${item.activity === 'working' ? 'working' : ''}`} key={item.id} onClick={() => open(item.id)} style={{ '--chat-color': item.tabColor || state.agents.find(agent => agent.id === item.agent)?.color || '#d7aabd' } as React.CSSProperties}><span className="mobile-agent-icon"><AgentLogo agent={item.agent} size={24} />{item.unread && <i />}</span><span className="mobile-card-copy"><strong>{item.name}{item.pinned && <Icon name="pin" size={12} />}</strong><small>{state.agents.find(agent => agent.id === item.agent)?.label || item.agent} · {chatActivityLabel(item)}{item.remote && ` · ${placeName(item, state.computers)}`}</small>{item.preview && <p>{item.preview}</p>}</span><Icon name="arrow" size={15} /></button>
+  const several = (state.accounts || []).filter(item => item.agent === state.defaultAgent).length > 1
+  const placingTitle = state.computers?.length ? 'Where should it run?' : 'Which account?'
+  const addTo = (group: string, cwd: string, location?: string, account?: string) => { setAdding(group); return starting.create({ ...(location && { location }), ...(account && { account }), quick: true, group, cwd }, cwd).finally(() => { setAdding(null); setPlacing(null) }) }
   // Open chats sit under their project, as on the PC. A search or History is one plain list.
   const list = history || query ? items.map(card) : groupedChats(items, state.projectColors).map(group => !group.name ? group.items.map(card)
     : <section key={`${group.pinned}:${group.name}:${group.items[0].id}`} className="mobile-project" aria-label={group.name} style={{ '--project-color': groupColor(group.name, state.projectColors) } as React.CSSProperties}>
-      <header><i /><strong>{group.name}</strong><button className="mobile-icon" aria-label={`New chat in ${group.name}`} disabled={!state.connected || starting.busy} onClick={() => { setAdding(group.name); void starting.create({ quick: true, group: group.name, cwd: group.items[0].cwd }, group.items[0].cwd).finally(() => setAdding(null)) }}>{adding === group.name ? <span className="mobile-spinner" aria-label="Starting" /> : <Icon name="plus" size={18} />}</button></header>
+      <header><i /><strong>{group.name}</strong><button className="mobile-icon" aria-label={`New chat in ${group.name}`} disabled={!state.connected || starting.busy} onClick={() => state.computers?.length || several ? setPlacing({ group: group.name!, cwd: group.items[0].cwd }) : void addTo(group.name!, group.items[0].cwd)}>{adding === group.name ? <span className="mobile-spinner" aria-label="Starting" /> : <Icon name="plus" size={18} />}</button></header>
       {group.items.map(card)}</section>)
   const title = view === 'chat' && session ? session.name : view === 'results' ? 'Workspace' : history ? 'History' : 'Chats'
   return <div className="mobile-app"><header className={`mobile-header ${view === 'chat' ? 'mobile-header-chat' : ''}`}>
@@ -255,6 +259,8 @@ export default function MobileApp() {
     <div className="mobile-view-host"><div className="mobile-persistent-view" aria-hidden={view !== 'results'} inert={view !== 'results'}><Results header={view === 'results' ? resultsHeader : null} active={view === 'results'} /></div>{session && <div className="mobile-persistent-view" aria-hidden={view !== 'chat'} inert={view !== 'chat'}><Conversation key={session.id} session={session} active={view === 'chat'} /></div>}{view === 'list' && <main className="mobile-chat-list"><label className="mobile-search"><Icon name="search" size={17} /><input aria-label="Find a chat" placeholder="Find a conversation…" value={query} onChange={event => setQuery(event.target.value)} /></label><div className="mobile-chat-cards">{list}{!items.length && <p className="mobile-list-empty">{query ? 'No matching chats.' : 'Open a chat to give your next idea a place.'}</p>}</div><p className="mobile-list-foot">A thought on your phone.<br />A task on your computers.</p></main>}</div>
     {starting.error && <div className="mobile-error" role="alert">{starting.error}<button className="mobile-icon" aria-label="Dismiss start error" onClick={() => starting.setError('')}><Icon name="close" size={15} /></button></div>}
     {starting.question}
+    {placing && !starting.question && <div className="mobile-modal-backdrop"><section className="mobile-modal" role="dialog" aria-modal="true" aria-label={placingTitle}><header><h2>{placingTitle}</h2><button type="button" className="mobile-icon" aria-label="Close question" onClick={() => setPlacing(null)}><Icon name="close" /></button></header>
+      <PlacePicker cwd={placing.cwd} busy={starting.busy} start={(location, account) => void addTo(placing.group, placing.cwd, location, account)} cancel={() => setPlacing(null)} /></section></div>}
     {creating && <NewChat close={() => setCreating(false)} opened={open} />}
   </div>
 }

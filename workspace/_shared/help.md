@@ -14,8 +14,16 @@ requires an OpenAI API key; optional generation services use their own accounts.
 OpenCode is available in **+ > OpenCode** after installation. Configure its models
 and providers in OpenCode; their authentication and billing rules apply. History
 and pinned tabs keep its native conversation ID. Keep one conversation per tab.
-OpenCode connections are managed in its own MCP controls, separately from the
-Workspace MCP inspector.
+OpenCode connections are managed in its own MCP controls and are not listed under
+**Settings > MCP**.
+
+An agent is not offered? **Settings > What is missing** shows what it still needs,
+with the line to install it or sign in. Bruny starts terminal programs, so an
+agent's desktop app alone is not enough.
+
+**Settings > Accounts** signs in Claude Code and Codex, keeps several accounts of
+each and shows what is used of their limits. **Settings > Speech** sets up dictation
+and Read aloud with one button.
 
 ## Start with one task
 
@@ -30,11 +38,17 @@ Workspace MCP inspector.
 5. Keep related revisions as tabs in the same card. Archive the card when you no
    longer need it in the active list. Archiving a card preserves its files.
 
-## Two windows, one project
+## Chat first, Workspace one click away
 
 **Chats** contains real terminal sessions for your chosen CLI agents. **Workspace**
-contains the cards, reports, previews and files they produce. You can minimize
-either window independently while continuing in a browser, Blender or another app.
+contains the cards, reports, previews and files they produce. **Workspace** at the top
+of the chat opens it in the same window; **Chat** returns to your conversation and its
+draft. In Files, **@** adds a file to the open chat. **Window** opens Workspace on its
+own if you want both side by side.
+
+A new chat starts with the agent, effort, permission and computer from Settings.
+The **plus** next to a project's name asks only where the chat should run, if you
+use more than one computer; press Enter for the usual one.
 
 Drag chat tabs to reorder them. Pinned tabs stay ahead of ordinary tabs, and can
 be reordered among themselves. Group tabs by project: choose a group in New chat,
@@ -100,7 +114,7 @@ Open **Skills** to read the project's Claude skills, Codex skills, knowledge and
 processes. These are real files. Keep related agents pointed at one maintained
 implementation rather than editing two independent copies.
 
-Open **MCP** to see connection sources and check availability. An enabled entry
+Open **Settings > MCP** to see connection sources and check availability. An enabled entry
 means it is configured. A successful connection check means the inspector could
 reach it at that time; the intended agent still needs its own active connection
 and account login. Some tools also require an application such as Blender to run.

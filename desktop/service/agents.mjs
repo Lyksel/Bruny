@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { parse as parseEnv } from 'dotenv';
-import { isWindows, macLocale, powerShellLiteral, resolveCommand, shellCommand, shellLabel } from './platform.mjs';
+import { folderListing, isMacOS, isWindows, macLocale, powerShellLiteral, resolveCommand, shellCommand, shellLabel } from './platform.mjs';
 import { validAntigravityId } from './antigravity.mjs';
 
 export { shellCommand };
@@ -30,7 +31,20 @@ export function commandPath(name, env = process.env, home) {
 export function inventory(env = process.env) {
   const shell = shellCommand(env);
   const shellAvailable = path.isAbsolute(shell.file) ? existsSync(shell.file) : !!commandPath(shell.file, env);
-  return AGENTS.map(agent => ({ ...agent, available: agent.id === 'shell' ? shellAvailable : !!commandPath(agent.command, env) }));
+  // One reading of every PATH folder answers for all agents.
+  const listing = folderListing();
+  return AGENTS.map(agent => {
+    const available = agent.id === 'shell' ? shellAvailable : !!resolveCommand(agent.command, env, undefined, listing);
+    return { ...agent, available, ...(!available && desktopApp(agent.id, env) && { appOnly: true }) };
+  });
+}
+
+// A desktop app without the terminal program that Bruny starts. Easy to mistake for a complete install.
+export function desktopApp(id, env = process.env, home = os.homedir()) {
+  const local = env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+  const places = id !== 'antigravity' ? [] : isWindows ? [path.join(local, 'Programs', 'antigravity', 'Antigravity.exe'), path.join(local, 'Programs', 'Antigravity IDE', 'Antigravity IDE.exe')]
+    : isMacOS ? ['/Applications/Antigravity.app', path.join(home, 'Applications', 'Antigravity.app')] : ['/usr/share/antigravity', '/opt/Antigravity'];
+  return places.some(place => existsSync(place));
 }
 
 // Resolve the real Codex binary when available so JSON-RPC does not pass through a shell.

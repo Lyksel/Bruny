@@ -68,9 +68,12 @@ export default function TerminalPane({ id, agent, fontSize, appearance, optionMe
       try { await attach(await pickFiles()) } catch (error) { reportError(error) }
       finally { choosing.current = false }
     }
+    // Files in Workspace hands a path over with its @ button.
+    const handed = (event: Event) => { const detail = (event as CustomEvent<{ id: string; paths: string[] }>).detail; if (detail.id === id) void attachPathsRef.current(detail.paths) }
+    window.addEventListener('mrmak-add-paths', handed)
     window.addEventListener('mrmak-file-drop', nativeDrop)
     window.addEventListener('mrmak-attach-file', pick)
-    return () => { window.removeEventListener('mrmak-file-drop', nativeDrop); window.removeEventListener('mrmak-attach-file', pick) }
+    return () => { window.removeEventListener('mrmak-file-drop', nativeDrop); window.removeEventListener('mrmak-add-paths', handed); window.removeEventListener('mrmak-attach-file', pick) }
   }, [id])
   useEffect(() => {
     if (!host.current) return

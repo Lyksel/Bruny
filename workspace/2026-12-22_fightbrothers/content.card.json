@@ -1,0 +1,85 @@
+{
+  "format": "mrmak-card",
+  "version": 1,
+  "template": "research",
+  "title": "FightBrothers",
+  "summary": "3D-Low-Poly-Spiel aus der Ich-Perspektive in **Godot 4.8** (GDScript, Forward Plus, Vulkan, Jolt Physics). Ziel: mehrere spielbare Charaktere, mehrere Spielmodi und später Online-Multiplayer.\n\n**Kurz gesagt:** Sieben Charaktere sind frei spielbar, jetzt in der neuen **Flussstadt**. Dort entsteht der Eroberungsmodus (8 gegen 8, fünf Punkte); Regeln und Sieg gibt es noch nicht.\n\nProjektordner: `C:\\Users\\Lukas\\Datein\\Coding\\Godot\\fight-brothers`\n\n*Stand: 23.12.2026. „Fertig“ heißt hier: im Projekt umgesetzt und eingebunden. Die Flussstadt ist automatisch geprüft (Wege, Leitern, Start des Spiels), aber noch nicht von Hand durchgespielt.*",
+  "items": [
+    {
+      "id": "stand",
+      "title": "Aktueller Stand",
+      "body": "- Das Spiel startet im Modus **Freies Erkunden** in der **Flussstadt**: ein lokaler Spieler, keine Regeln.\n- Mit **Tab** wechselt man durch sieben Charaktere: Default, Glutritter, Scout, Sturmfalke, Luchs, Iron Man und Krieger.\n- Fünf davon haben ein animiertes Modell: Glutritter, Sturmfalke, Luchs, Iron Man und Krieger.\n- Burgstadt, Charaktere und Fähigkeiten sind committet (23.12.2026). Die Flussstadt, Leitern und das Hochziehen sind **noch nicht committet**.",
+      "status": "in-progress"
+    },
+    {
+      "id": "glutritter",
+      "title": "Glutritter: Nahkämpfer mit Schwert und Schild",
+      "body": "150 Leben, Tempo 6,0\n\n- **Schwert** (LMB): Kombo aus drei Schlägen mit 16, 20 und 34 Schaden\n- **Schild** (RMB): blockt Schaden von vorn, dabei langsamer\n- **Dash** (Umschalt): schneller Vorstoß durch Gegner, 26 Schaden\n- **Schwertwurf** (E): Schwert kehrt wie ein Bumerang zurück; erneut drücken ruft es zurück\n- **Rolle** (Strg oder C): kurz unverwundbar\n- **Klettern** (in der Luft an einer Wand): Wände hochklettern und über Kanten ziehen\n\nOhne Schwert in der Hand sind Kombo und Dash gesperrt.",
+      "status": "done"
+    },
+    {
+      "id": "sturmfalke",
+      "title": "Sturmfalke: fliegender Held in Rüstung",
+      "body": "125 Leben, Tempo 6,0\n\n- **Laserpistole** (LMB): 16 Schaden, schnelle Schussfolge\n- **Laserstrahl** (RMB): Dauerstrahl mit begrenzter Energie\n- **Schulterraketen** (E): zwei Raketen, 4 s Abklingzeit\n- **Flug** (Umschalt halten): schweben und in Blickrichtung fliegen; die Energie lädt nur am Boden auf",
+      "status": "done"
+    },
+    {
+      "id": "luchs",
+      "title": "Luchs: Scharfschütze mit Seilschwung",
+      "body": "100 Leben, Tempo 7,0\n\n- **Gewehr „Pinselohr“** (LMB, Zielfernrohr mit RMB): 70 Schaden, 2,5-fach bei Kopftreffern, 5 Schuss, Nachladen mit R\n- **Seilschwung** (Umschalt halten): schwingt an genau der Fläche unter dem Fadenkreuz; loslassen und erneut drücken verkettet Schwünge",
+      "status": "done"
+    },
+    {
+      "id": "iron-man",
+      "title": "Iron Man: schwerer fliegender Mech",
+      "body": "150 Leben, Tempo 5,8\n\n- **Plasmakanone** (LMB, linker Arm): 26 Schaden\n- **Laserstrahl** (RMB, rechter Arm): 45 Schaden pro Sekunde, begrenzte Energie\n- **Raketensalve** (E): 24 kleine Raketen aus den Schultern, 6 s Abklingzeit\n- **Flug** (Umschalt halten): vier Düsen, eigene Animationen für Start und Landung",
+      "status": "done"
+    },
+    {
+      "id": "krieger",
+      "title": "Krieger: fliegender Mech mit zwei Plasmagewehren",
+      "body": "140 Leben, Tempo 5,8\n\n- **Plasmagewehre** (LMB): schießen abwechselnd links und rechts, 17 Schaden pro Schuss, 1,5-fach bei Kopftreffern\n- **Zielen** (RMB halten): leichter Zoom, präziser, dabei langsames Gehen\n- **Raketensalve** (E): 10 Raketen aus den Schulterwerfern, 5 s Abklingzeit; Schießen geht gleichzeitig weiter\n- **Flug** (Umschalt halten): Schweben und schneller Flug mit eigenen Animationen",
+      "status": "done"
+    },
+    {
+      "id": "einfache-charaktere",
+      "title": "Default und Scout: einfache Charaktere",
+      "body": "Beide sind spielbar, haben aber noch kein eigenes Modell.\n\n- **Default** (100 Leben, Tempo 6,5): Scharfschützengewehr und Enterhaken\n- **Scout** (100 Leben, Tempo 8,5): nur Enterhaken, schnellster Charakter, noch ohne Waffe",
+      "status": "in-progress"
+    },
+    {
+      "id": "alte-charaktere",
+      "title": "Knight und Vanguard: ersetzt",
+      "body": "Beide sind nicht mehr in der Auswahl, ihre Dateien liegen aber noch im Projekt.\n\n- **Knight** wurde durch **Glutritter** ersetzt (Schwert, Block, Schildstoß).\n- **Vanguard** wurde durch **Sturmfalke** ersetzt (Repulsor, Raketensalve, Schubdüsen)."
+    },
+    {
+      "id": "flussstadt",
+      "title": "In Arbeit: Flussstadt für den Eroberungsmodus",
+      "body": "Neue mittelalterliche Stadt am Fluss für zwei Teams, bisher als **Rohbau**.\n\n- **A** Handwerkerviertel (Westen), **B** Burghof (Norden, 8 m höher), **C** Marktplatz (Mitte), **D** Flusshafen (Süden), **E** Kirchviertel (Osten)\n- Beide Teams brauchen zu ihren Punkten praktisch gleich lang, die Gebäude sind aber verschieden\n- 64 begehbare Häuser, Dächer mit Leitern, Terrassen und Stegen, dazu Stadtmauer, Tunnel und Fluss\n- Die Punkte sind platziert, haben aber noch keine Regeln",
+      "status": "in-progress"
+    },
+    {
+      "id": "welten",
+      "title": "Fertig: Burgstadt und Testwelt",
+      "body": "- **Burgstadt:** ummauerte mittelalterliche Stadt mit Wassergraben und Burg auf dem Hügel, punktsymmetrisch für zwei Teams\n- Drei Eroberungspunkte sind platziert: **A** Markt, **B** Burghof, **C** Kirchplatz. Sie haben noch keine Spielregeln.\n- Startpunkte für Team 1 (Westen) und Team 2 (Osten)\n- Baukasten für Häuser, Mauern, Türme, Brücken und Straßen, dazu Gelände und Deko\n- **Testwelt** und Trainingspuppen zum Ausprobieren\n\nBeide Welten sind unverändert im Projekt, das Spiel startet aber in der Flussstadt.",
+      "status": "done"
+    },
+    {
+      "id": "technik",
+      "title": "Fertig: Grundsysteme",
+      "body": "- Modularer Aufbau: neue Charaktere und Fähigkeiten lassen sich einzeln ergänzen\n- Leben, Schaden, Kopftreffer, Rückstoß und Respawn\n- Alle Charaktere steigen Leitern hoch und ziehen sich an Kanten bis etwa 2 m hoch\n- Ich-Perspektive und Schulterkamera (V)\n- Animationssystem: Schießen beim Laufen, Zielen, Klettern, Fliegen, Rückstoß und Treffer über laufenden Bewegungen, Tod-Animation vor dem Respawn (bisher nur Krieger)\n- HUD mit Fähigkeiten, Fadenkreuz, Treffermarker und Zielfernrohr, dazu FPS-Anzeige\n- Grafikstufen niedrig, mittel und hoch (F2)\n- Steuerung mit Tastatur und Maus oder Gamepad",
+      "status": "done"
+    },
+    {
+      "id": "offen",
+      "title": "Was noch fehlt",
+      "body": "- Regeln für den Eroberungsmodus: Einnehmen, Punkte und Sieg\n- Zerstörbare Gebäude\n- Online-Multiplayer: Der Code ist darauf vorbereitet, es gibt aber noch keine Verbindung und keine Synchronisierung.\n- Computergegner\n- Menü und Charakterauswahl (bisher nur Wechsel mit Tab)\n- Musik und Soundeffekte: Im Projekt liegen noch keine Audiodateien."
+    },
+    {
+      "id": "naechste-schritte",
+      "title": "Nächste Schritte: Eroberungsmodus",
+      "body": "1. **Rohbau der Flussstadt** durchlaufen und Wege und Abstände beurteilen (hier stehen wir)\n2. Regeln: Einnehmen, Teamleisten, Einstiegskarte, Endstand\n3. Bots für 8 gegen 8\n4. Zerstörbare Hauswände und Dächer\n5. Stadt Viertel für Viertel ausbauen\n6. Balance und Bildrate\n\nDanach: Default und Scout ausbauen, Menü mit Charakterauswahl, Soundeffekte und Online-Multiplayer (eigener Plan).",
+      "status": "in-progress"
+    }
+  ]
+}

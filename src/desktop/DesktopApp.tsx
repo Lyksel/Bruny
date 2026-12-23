@@ -1,28 +1,42 @@
-import { lazy, Suspense, useEffect } from 'react'
-import App from '../App'
-import { dismissError, sendEvent, startDesktop, surface, useDesktop } from './client'
-import FilesRail, { FilePreview } from './FilesRail'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { dismissError, openSettings, sendEvent, startDesktop, surface, useDesktopPart } from './client'
 import VoiceDock from './VoiceDock'
 import { Icon, Nose } from './Icons'
 import './desktop.css'
 import './bruny.css'
 
 const Chats = lazy(() => import('./Chats'))
+const WorkspaceView = lazy(() => import('./WorkspaceView'))
+const ChatSettings = lazy(() => import('./ChatSettings'))
+
+// The app shell creates the second window hidden. It loads nothing until somebody opens it.
+function useAwake() {
+  const [awake, setAwake] = useState(() => surface === 'chats' || document.visibilityState === 'visible' || document.hasFocus())
+  useEffect(() => {
+    if (awake) return
+    const wake = () => { if (document.visibilityState === 'visible' || document.hasFocus()) setAwake(true) }
+    const events = ['focus', 'pointerdown', 'keydown', 'resize'] as const
+    events.forEach(name => window.addEventListener(name, wake)); document.addEventListener('visibilitychange', wake)
+    return () => { events.forEach(name => window.removeEventListener(name, wake)); document.removeEventListener('visibilitychange', wake) }
+  }, [awake])
+  return awake
+}
 
 export default function DesktopApp() {
-  const state = useDesktop()
-  useEffect(() => { startDesktop() }, [])
+  const { ready, connected, error, settingsPage } = useDesktopPart(state => ({ ready: state.ready, connected: state.connected, error: state.error, settingsPage: state.settingsPage }))
+  const awake = useAwake()
+  useEffect(() => { if (awake) void startDesktop() }, [awake])
   useEffect(() => {
-    if (surface !== 'workspace') return
     const route = () => sendEvent({ type: 'workspace-route', route: location.hash })
     window.addEventListener('hashchange', route)
     return () => window.removeEventListener('hashchange', route)
   }, [])
-  if (!state.ready) return <div className="desktop-boot"><Nose size={70} /><h1>Bruny</h1><p>{state.error || 'Opening your workspace…'}</p>{state.error && <button className="desk-secondary" onClick={() => startDesktop()}>Reconnect</button>}</div>
+  if (!ready) return <div className="desktop-boot"><Nose size={70} /><h1>Bruny</h1><p>{error || (surface === 'chats' ? 'Opening your chats…' : 'Opening your workspace…')}</p>{error && <button className="desk-secondary" onClick={() => startDesktop()}>Reconnect</button>}</div>
   return <div className={`desktop-root ${surface}-root`}>
-    {surface === 'chats' ? <Suspense fallback={<div className="desktop-boot"><Nose size={50} /></div>}><Chats /></Suspense> : <><div className="workspace-surface"><App />{state.preview && <FilePreview file={state.preview} />}</div><FilesRail /></>}
-    {state.error && <div className="desktop-error" role="alert"><span>{state.error}</span><button onClick={dismissError} aria-label="Dismiss error"><Icon name="close" size={16} /></button></div>}
-    {!state.connected && <div className="desktop-offline">Reconnecting to the local service…</div>}
+    <Suspense fallback={<div className="desktop-boot"><Nose size={50} /></div>}>{surface === 'chats' ? <Chats /> : <WorkspaceView />}</Suspense>
+    {settingsPage && <Suspense fallback={null}><ChatSettings page={settingsPage} close={() => openSettings(null)} /></Suspense>}
+    {error && <div className="desktop-error" role="alert"><span>{error}</span><button onClick={dismissError} aria-label="Dismiss error"><Icon name="close" size={16} /></button></div>}
+    {!connected && <div className="desktop-offline">Reconnecting to the local service…</div>}
     {surface !== 'chats' && <VoiceDock />}
   </div>
 }

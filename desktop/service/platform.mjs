@@ -1,7 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { accessSync, constants, existsSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, statSync } from 'node:fs';
 
 export const platform = process.platform;
 export const isWindows = platform === 'win32';
@@ -55,13 +55,24 @@ export function isExecutable(file) {
   } catch { return false; }
 }
 
-export function resolveCommand(name, env = process.env, home = os.homedir()) {
+// Reads each folder once, for several lookups in a row. Windows would otherwise ask
+// for every name with every extension in every folder.
+export function folderListing() {
+  const known = new Map();
+  return folder => {
+    if (!known.has(folder)) { try { known.set(folder, new Set(readdirSync(folder).map(name => name.toLowerCase()))); } catch { known.set(folder, new Set()); } }
+    return known.get(folder);
+  };
+}
+
+export function resolveCommand(name, env = process.env, home = os.homedir(), listing) {
   if (path.isAbsolute(name) && isExecutable(name)) return name;
   // Empty or relative PATH entries would resolve against the service's own folder.
   const folders = String(env.PATH || env.Path || '').split(path.delimiter).filter(folder => folder && path.isAbsolute(folder));
   for (const folder of [...folders, ...commandSearchRoots(env, home)]) {
     for (const ext of commandExtensions()) {
-      const candidate = path.join(folder, name.toLowerCase().endsWith(ext) && ext ? name : name + ext);
+      const file = name.toLowerCase().endsWith(ext) && ext ? name : name + ext, candidate = path.join(folder, file);
+      if (listing && !listing(folder).has(file.toLowerCase())) continue;
       if (isExecutable(candidate)) return candidate;
     }
   }

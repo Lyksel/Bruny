@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { api, reportError, setPreview } from './client'
 import type { FolderMapData } from './types'
 import { isMac } from './platform'
@@ -45,6 +45,12 @@ export function useGitStatus(root: string, revision: number, enabled: boolean) {
     return { status, lookup, changedFolder: (path: string) => { const key = pathKey(path); return folders.has(key) || untrackedFolders.some(item => key === item || key.startsWith(`${item}/`)) } }
   }, [status])
 }
+
+// Whether Files opens what the selected chat's agent touches. Settings and the Files panel share it.
+const followKey = 'mrmak.files.follow', followChanged = 'mrmak-files-follow'
+export const followsAgent = () => localStorage.getItem(followKey) !== 'false'
+export const setFollowsAgent = (value: boolean) => { localStorage.setItem(followKey, String(value)); window.dispatchEvent(new Event(followChanged)) }
+export const useFollowsAgent = () => useSyncExternalStore(listener => { window.addEventListener(followChanged, listener); return () => window.removeEventListener(followChanged, listener) }, followsAgent)
 
 // The selected chat's reads and writes. `latest` is the newest event, for following it.
 export function useAgentFiles(chatId: string | null, enabled: boolean) {

@@ -3,7 +3,11 @@
 The desktop app is a Tauri 2 shell around two webviews. It starts one local Node
 service, binds it to loopback and gives each window the authenticated local URL.
 Workspace renders the React UI and report files. Chats renders real PTYs through
-xterm.js. The windows share sessions and settings but minimize independently.
+xterm.js. The app starts with Chats, which also shows Workspace in the same window
+(`WorkspaceView.tsx`, loaded when opened and removed when left; the chat stays mounted
+behind it). The shell still creates a second Workspace window. It loads nothing until
+somebody opens it, and until then only passes the shell's drag and trash results on
+through `/api/native/result`.
 
 | Path | Responsibility |
 | --- | --- |
@@ -246,7 +250,8 @@ ad-hoc signed (not notarised) and Apple Silicon only; build steps and limits are
 [docs/macos.md](../docs/macos.md).
 
 Read aloud uses fixed, free local voices: Michael (US man) and Emma (UK woman).
-Run `powershell -ExecutionPolicy Bypass -File scripts/setup-local-read-aloud.ps1`
+Choose **Set up** under **Settings > Speech**, or use a terminal:
+run `powershell -ExecutionPolicy Bypass -File scripts/setup-local-read-aloud.ps1`
 on Windows once. On macOS, run `brew install python@3.12`, then
 `python3.12 scripts/setup-local-voice.py read-aloud`; on Linux, use any
 Python 3.10-3.12. See

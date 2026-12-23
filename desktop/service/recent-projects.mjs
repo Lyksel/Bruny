@@ -14,8 +14,7 @@ const transient = folder => folder.split(/[\\/]/).some((part, index, parts) => [
 
 // Read only the folder names Claude Code has opened. Its config also holds
 // account data; none of it leaves this function.
-async function claudeProjects() {
-  const home = process.env.CLAUDE_CONFIG_DIR;
+async function claudeProjects(home = process.env.CLAUDE_CONFIG_DIR) {
   const config = await readJson(home ? path.join(home, '.claude.json') : path.join(os.homedir(), '.claude.json'), {});
   const projects = config?.projects && typeof config.projects === 'object' && !Array.isArray(config.projects) ? Object.keys(config.projects) : [];
   const transcripts = path.join(home || path.join(os.homedir(), '.claude'), 'projects');
@@ -28,10 +27,12 @@ async function claudeProjects() {
   }));
 }
 
-export async function recentProjects({ repo, sessions = [], pinned = [] }) {
+// `homes` are the folders of further accounts.
+export async function recentProjects({ repo, sessions = [], pinned = [], homes = {} }) {
   // The first spelling of a folder is shown. The CLIs record their own working
   // directory, so they come before folders typed into New chat.
-  const [claude, codex] = await Promise.all([claudeProjects(), codexProjects().catch(() => [])]);
+  const every = (read, more = []) => Promise.all([undefined, ...more].map(home => read(home).catch(() => []))).then(lists => lists.flat());
+  const [claude, codex] = await Promise.all([every(claudeProjects, homes.claude), every(home => codexProjects({ home }), homes.codex)]);
   const candidates = [
     { path: repo, source: 'workspace', at: null },
     ...claude, ...codex,

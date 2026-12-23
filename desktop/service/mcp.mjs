@@ -30,10 +30,12 @@ export class McpInventory {
   constructor(repo, { home = os.homedir(), env = process.env, probe = probeServer } = {}) {
     Object.assign(this, { repo, home, env, probe }); this.checks = new Map(); this.pending = new Map(); this.closed = false;
   }
-  async scan() {
+  // `folder` is the project whose own servers are read besides the ones for every project.
+  // `accounts` holds the folders of further accounts whose own servers are read instead.
+  async scan(folder = this.repo, accounts = {}) {
     const problems = [], sources = [], entries = [];
-    const codexHome = this.env.CODEX_HOME || path.join(this.home, '.codex');
-    const claudeHome = this.env.CLAUDE_CONFIG_DIR || path.join(this.home, '.claude');
+    const codexHome = accounts.codex || this.env.CODEX_HOME || path.join(this.home, '.codex');
+    const claudeHome = accounts.claude || this.env.CLAUDE_CONFIG_DIR || path.join(this.home, '.claude');
     const read = async file => {
       try {
         if ((await stat(file)).size > 8 * 1024 * 1024) throw new Error('large');
@@ -54,13 +56,13 @@ export class McpInventory {
       }
     };
     const paths = {
-      codexUser: path.join(codexHome, 'config.toml'), codexProject: path.join(this.repo, '.codex/config.toml'),
-      claudeUser: this.env.CLAUDE_CONFIG_DIR ? path.join(claudeHome, '.claude.json') : path.join(this.home, '.claude.json'),
-      claudeProject: path.join(this.repo, '.mcp.json'), claudeSettings: path.join(claudeHome, 'settings.json'),
-      claudeProjectSettings: path.join(this.repo, '.claude/settings.json'), claudeLocalSettings: path.join(this.repo, '.claude/settings.local.json'),
-      kimiUser: path.join(this.home, '.kimi/mcp.json'), kimiProject: path.join(this.repo, '.kimi-code/mcp.json'),
-      cursorUser: path.join(this.home, '.cursor/mcp.json'), cursorProject: path.join(this.repo, '.cursor/mcp.json'),
-      antigravityUser: path.join(this.home, '.gemini/config/mcp_config.json'), antigravityProject: path.join(this.repo, '.agents/mcp_config.json'),
+      codexUser: path.join(codexHome, 'config.toml'), codexProject: path.join(folder, '.codex/config.toml'),
+      claudeUser: accounts.claude || this.env.CLAUDE_CONFIG_DIR ? path.join(claudeHome, '.claude.json') : path.join(this.home, '.claude.json'),
+      claudeProject: path.join(folder, '.mcp.json'), claudeSettings: path.join(claudeHome, 'settings.json'),
+      claudeProjectSettings: path.join(folder, '.claude/settings.json'), claudeLocalSettings: path.join(folder, '.claude/settings.local.json'),
+      kimiUser: path.join(this.home, '.kimi/mcp.json'), kimiProject: path.join(folder, '.kimi-code/mcp.json'),
+      cursorUser: path.join(this.home, '.cursor/mcp.json'), cursorProject: path.join(folder, '.cursor/mcp.json'),
+      antigravityUser: path.join(this.home, '.gemini/config/mcp_config.json'), antigravityProject: path.join(folder, '.agents/mcp_config.json'),
     };
     const values = Object.fromEntries(await Promise.all(Object.entries(paths).map(async ([name, file]) => [name, await read(file)])));
     const codex = merge(values.codexUser, values.codexProject);
@@ -68,7 +70,7 @@ export class McpInventory {
     add('codex', 'project', paths.codexProject, values.codexProject.mcp_servers, 20);
     add('claude', 'global', paths.claudeUser, values.claudeUser.mcpServers, 10);
     add('claude', 'project', paths.claudeProject, values.claudeProject.mcpServers, 20);
-    const localProject = Object.entries(object(values.claudeUser.projects)).find(([folder]) => key(folder) === key(this.repo))?.[1] || {};
+    const localProject = Object.entries(object(values.claudeUser.projects)).find(([project]) => key(project) === key(folder))?.[1] || {};
     add('claude', 'local', paths.claudeUser, localProject.mcpServers, 30);
     const claudeSettings = merge(merge(values.claudeSettings, values.claudeProjectSettings), values.claudeLocalSettings);
     for (const client of ['kimi', 'cursor', 'antigravity']) {
@@ -89,10 +91,10 @@ export class McpInventory {
       const split = pluginId.lastIndexOf('@'); if (split < 1) continue;
       const plugin = pluginId.slice(0, split), marketplace = pluginId.slice(split + 1);
       if ([plugin, marketplace].some(name => /[\\/]|^\.{1,2}$/.test(name))) continue;
-      const folder = path.join(codexHome, 'plugins/cache', marketplace, plugin);
-      const versions = (await readdir(folder, { withFileTypes: true }).catch(() => [])).filter(item => item.isDirectory()).map(item => item.name).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+      const cache = path.join(codexHome, 'plugins/cache', marketplace, plugin);
+      const versions = (await readdir(cache, { withFileTypes: true }).catch(() => [])).filter(item => item.isDirectory()).map(item => item.name).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
       if (!versions.length) continue;
-      const root = path.join(folder, versions[0]);
+      const root = path.join(cache, versions[0]);
       const manifest = await read(path.join(root, '.codex-plugin/plugin.json'));
       const configFile = typeof manifest.mcpServers === 'string' ? path.resolve(root, manifest.mcpServers) : path.join(root, '.mcp.json');
       if (!key(configFile).startsWith(key(root) + '/')) continue;
@@ -103,7 +105,7 @@ export class McpInventory {
     const installedPath = path.join(claudeHome, 'plugins/installed_plugins.json');
     const installed = await read(installedPath);
     for (const [pluginId, locations] of Object.entries(object(installed.plugins))) {
-      const installation = (Array.isArray(locations) ? locations : []).find(item => !item.projectPath || key(item.projectPath) === key(this.repo));
+      const installation = (Array.isArray(locations) ? locations : []).find(item => !item.projectPath || key(item.projectPath) === key(folder));
       if (!installation?.installPath) continue;
       const root = installation.installPath, manifest = await read(path.join(root, '.claude-plugin/plugin.json'));
       const file = typeof manifest.mcpServers === 'string' ? path.resolve(root, manifest.mcpServers) : path.join(root, '.mcp.json');
@@ -153,7 +155,7 @@ export class McpInventory {
       const winner = layers.at(-1);
       const config = winner.client === 'codex' ? layers.reduce((result, item) => merge(result, item.config), {}) : winner.config;
       const hostManaged = winner.managed || (winner.client === 'codex' && ['node_repl', 'cua_repl'].includes(winner.name));
-      const env = { ...projectEnv, ...this.env, CLAUDE_PROJECT_DIR: this.repo, CLAUDE_PLUGIN_ROOT: winner.pluginRoot || '', CODEX_PLUGIN_ROOT: winner.pluginRoot || '' };
+      const env = { ...projectEnv, ...this.env, CLAUDE_PROJECT_DIR: folder, CLAUDE_PLUGIN_ROOT: winner.pluginRoot || '', CODEX_PLUGIN_ROOT: winner.pluginRoot || '' };
       const missing = new Set();
       const expanded = transform(config, env, missing);
       const headers = { ...expanded.headers, ...expanded.http_headers };
@@ -167,7 +169,7 @@ export class McpInventory {
         || (winner.client === 'claude' && [...(claudeSettings.disabledMcpjsonServers || []), ...(localProject.disabledMcpjsonServers || [])].includes(winner.name));
       const approvalNeeded = winner.client === 'claude' && winner.scope === 'project' && !claudeSettings.enableAllProjectMcpServers
         && ![...(claudeSettings.enabledMcpjsonServers || []), ...(localProject.enabledMcpjsonServers || [])].includes(winner.name);
-      const cwd = expanded.cwd ? path.resolve(winner.pluginRoot || this.repo, expanded.cwd) : winner.pluginRoot || this.repo;
+      const cwd = expanded.cwd ? path.resolve(winner.pluginRoot || folder, expanded.cwd) : winner.pluginRoot || folder;
       const executable = expanded.command ? commandPath(/^[.][\\/]/.test(expanded.command) ? path.resolve(cwd, expanded.command) : expanded.command, this.env) : null;
       let endpoint = ''; if (expanded.url) { try { endpoint = new URL(expanded.url).origin; } catch { endpoint = 'Invalid address'; } }
       const transport = config.type === 'sse' ? 'sse' : config.url ? 'http' : 'stdio';
@@ -188,25 +190,26 @@ export class McpInventory {
       raw.set(id, { data, fingerprint, config: expanded, headers, command: executable, cwd, env: childEnv });
     }
     servers.sort((a, b) => a.name.localeCompare(b.name) || a.client.localeCompare(b.client));
-    return { public: { scannedAt: new Date().toISOString(), repo: this.repo, servers, sources, problems }, raw };
+    return { public: { scannedAt: new Date().toISOString(), repo: folder, servers, sources, problems }, raw };
   }
-  async list() { return (await this.scan()).public; }
-  async check(id) {
+  async list(folder, accounts) { return (await this.scan(folder, accounts)).public; }
+  async check(id, folder, accounts) {
     if (this.closed) throw new Error('Bruny is closing.');
-    if (this.pending.has(id)) return this.pending.get(id).promise;
+    const job = `${folder || ''} ${Object.values(accounts || {}).join()} ${id}`;
+    if (this.pending.has(job)) return this.pending.get(job).promise;
     if (this.pending.size >= 2) throw new Error('Two connection checks are running. Wait for one to finish.');
-    const entry = (await this.scan()).raw.get(id);
+    const entry = (await this.scan(folder, accounts)).raw.get(id);
     if (!entry) throw new Error('MCP configuration was not found. Refresh the list.');
     if (!entry.data.canCheck) throw new Error('This connection is disabled, managed by its host, or needs configuration.');
-    if (this.pending.has(id)) return this.pending.get(id).promise;
+    if (this.pending.has(job)) return this.pending.get(job).promise;
     if (this.pending.size >= 2) throw new Error('Two connection checks are running. Wait for one to finish.');
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
     const promise = this.probe(entry, controller.signal).then(result => {
       const checked = { ...result, checkedAt: new Date().toISOString() };
       this.checks.set(id, { fingerprint: entry.fingerprint, result: checked }); return checked;
-    }).finally(() => { clearTimeout(timer); this.pending.delete(id); });
-    this.pending.set(id, { promise, controller }); return promise;
+    }).finally(() => { clearTimeout(timer); this.pending.delete(job); });
+    this.pending.set(job, { promise, controller }); return promise;
   }
   close() { this.closed = true; for (const item of this.pending.values()) item.controller.abort(); }
 }

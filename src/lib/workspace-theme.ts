@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { api, isDesktop, useDesktop } from '../desktop/client'
+import { api, isDesktop, useDesktopPart } from '../desktop/client'
 import { isThemePreference, resolveTheme, type ThemePreference, type PaletteId } from '../../desktop/service/appearance.mjs'
 
 export type WorkspaceTheme = ThemePreference
@@ -22,7 +22,7 @@ const subscribe = (listener: () => void) => {
 const snapshot = () => `${readPreference('workspace')}:${readPreference('chat')}:${system.matches}`
 
 export function useWorkspaceTheme(target: ThemeTarget = 'workspace') {
-  const { settings } = useDesktop()
+  const settings = useDesktopPart(state => state.settings)
   useSyncExternalStore(subscribe, snapshot)
   const preference = isDesktop ? valid(settings[`${target}Theme`]) : readPreference(target)
   const resolved = resolveTheme(preference, system.matches)

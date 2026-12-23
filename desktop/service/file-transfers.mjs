@@ -1,5 +1,5 @@
 import { open, realpath, stat, lstat, unlink, link, copyFile } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { constants, createReadStream } from 'node:fs';
 import path from 'node:path';
 import { within } from './util.mjs';
 import { invalidFilename, isWindows, samePath } from './platform.mjs';
@@ -37,6 +37,21 @@ export async function importFile(source, folder, name, maxBytes = MAX_FILE_BYTES
     await unlink(target).catch(() => {});
     throw error;
   }
+}
+
+// Files dropped into the Chats window arrive as paths. Nothing is overwritten, and what
+// was copied before a problem is reported together with it.
+export async function copyFiles(paths, folder, maxBytes = MAX_FILE_BYTES) {
+  const copied = [];
+  try {
+    for (const source of await dragFiles(paths)) {
+      const info = await stat(source);
+      if (!info.isFile()) throw invalid('Drop individual files into a folder. Use your file manager for whole folders.');
+      if (info.size > maxBytes) throw invalid('Choose files of 1 GB or less.');
+      copied.push(await importFile(createReadStream(source), folder, path.basename(source), maxBytes));
+    }
+  } catch (error) { return { copied, error: error.status ? error.message : 'A file could not be copied.' }; }
+  return { copied };
 }
 
 export async function dragFiles(paths) {

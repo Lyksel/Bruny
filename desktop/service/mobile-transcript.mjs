@@ -310,7 +310,7 @@ export class ConversationTranscripts {
     if (!['codex', 'claude', 'antigravity'].includes(session.agent) || !session.nativeId) return { supported: false, messages: [] };
     const files = session.agent === 'claude' ? [await claudeChatFile(session)]
       : session.agent === 'antigravity' ? [await antigravityFullTranscript(session.nativeId)]
-      : session.remote ? rolloutCopies(session) : await codexSegments(session.nativeId);
+      : session.remote ? rolloutCopies(session) : await codexSegments(session.nativeId, { home: session.home });
     if (!files.length) return { supported: false, messages: [] };
     try {
       const info = await stat(files.at(-1));
