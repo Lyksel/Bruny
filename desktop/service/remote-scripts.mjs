@@ -52,7 +52,7 @@ alive() {
 }
 busy() {
   [ -e "$run/$1.working" ] || return 1
-  t=$(cat "$run/$1.transcript" 2>/dev/null || :)
+  t=; { IFS= read -r t < "$run/$1.transcript" || :; } 2>/dev/null
   # Esc ends a turn without telling a hook; the transcript says so.
   if [ -n "$t" ] && [ "$t" -nt "$run/$1.working" ] && tail -n 3 "$t" 2>/dev/null | grep -q 'Request interrupted by user'; then return 1; fi
   return 0
@@ -234,14 +234,22 @@ while kill -0 $t 2>/dev/null; do sleep 3; [ "$(${find})" = "$f" ] || exit 0; don
 //   .                end of the block
 export const LIST_CHATS = `${FUNCTIONS}
 mkdir -p "$run"; find "$run" -maxdepth 1 -name '*.closed' -mtime +30 -exec rm -f {} + 2>/dev/null
+# Runs every few seconds for each device, so it starts tmux once and otherwise no program
+# for a chat that rests: names, sizes and files are read by the shell itself.
 chats() {
-  names=$(tmux -S "$sock" list-sessions -F '#{session_name} #{window_width}x#{window_height}' 2>/dev/null)
+  names="
+$(tmux -S "$sock" list-sessions -F '#{session_name} #{window_width}x#{window_height}' 2>/dev/null)
+"
   for f in "$run"/*.json; do
-    [ -e "$f" ] || continue; id=$(basename "$f" .json); case "$id" in *.*) continue;; esac
+    [ -e "$f" ] || continue; id=\${f##*/}; id=\${id%.json}; case "$id" in *.*) continue;; esac
     if [ -e "$run/$id.closed" ]; then echo "closed $id"; continue; fi
-    size=$(printf '%s\\n' "$names" | sed -n "s/^mrmak-$id //p"); [ -n "$size" ] || continue
-    if busy "$id"; then state=busy; else state=idle; fi; printf 'chat %s %s %s %s\\n' "$id" "$state" "$size" "$(head -n 1 "$f")"
-    for m in "$run/$id.at."*; do [ ! -f "$m" ] || printf 'at %s %s %s\\n' "$id" "\${m##*.at.}" "$(head -n 1 "$m")"; done
+    case "$names" in *"
+mrmak-$id "*) ;; *) continue;; esac
+    size=\${names#*"
+mrmak-$id "}; size=\${size%%"
+"*}; line=; { IFS= read -r line < "$f" || :; } 2>/dev/null
+    if busy "$id"; then state=busy; else state=idle; fi; printf 'chat %s %s %s %s\\n' "$id" "$state" "$size" "$line"
+    for m in "$run/$id.at."*; do [ -f "$m" ] || continue; line=; { IFS= read -r line < "$m" || :; } 2>/dev/null; printf 'at %s %s %s\\n' "$id" "\${m##*.at.}" "$line"; done
   done; echo .
 }`;
 export const watchScript = every => `${LIST_CHATS}

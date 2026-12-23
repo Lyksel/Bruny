@@ -3,9 +3,6 @@ import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { AGENTS, childEnvironment, commandPath, wrapCommand } from './agents.mjs';
 import { terminateProcessTree } from './platform.mjs';
 import { body, equalSecret, secret } from './util.mjs';
@@ -22,11 +19,14 @@ export function coordinatorAgent(chosen, find = commandPath) {
   return coordinatorAgents.find(agent => find(AGENTS.find(item => item.id === agent).command)) || 'codex';
 }
 
+// Loaded when Talk starts, not at every start of Bruny.
+const protocol = () => Promise.all([import('@modelcontextprotocol/sdk/server/index.js'), import('@modelcontextprotocol/sdk/server/streamableHttp.js'), import('@modelcontextprotocol/sdk/types.js')]);
 export class ToolServer {
   /** `call(name, args)` resolves to { success, text }. */
   constructor(tools, call) { Object.assign(this, { tools, call }); this.token = secret(); }
   start() { this.starting ||= this.listen().catch(error => { this.starting = null; throw error; }); return this.starting; }
   async listen() {
+    void protocol().catch(() => {});
     this.http = createServer((request, response) => void this.answer(request, response).catch(() => { if (!response.headersSent) response.writeHead(400); response.end(); }));
     await new Promise((resolve, reject) => { this.http.once('error', reject); this.http.listen(0, '127.0.0.1', resolve); });
     this.http.unref();
@@ -39,6 +39,7 @@ export class ToolServer {
     if (request.url !== '/mcp') return refuse(404);
     if (request.method !== 'POST') return refuse(405);
     const data = await body(request, 1024 * 1024);
+    const [{ Server }, { StreamableHTTPServerTransport }, { CallToolRequestSchema, ListToolsRequestSchema }] = await protocol();
     const server = new Server({ name: 'bruny', version: '1.0.0' }, { capabilities: { tools: {} } });
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: this.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }));
     server.setRequestHandler(CallToolRequestSchema, async ({ params }) => { const { success, text } = await this.call(params.name, params.arguments || {}); return { content: [{ type: 'text', text }], isError: !success }; });

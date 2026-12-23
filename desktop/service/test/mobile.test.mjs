@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, readFile, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { WebSocket } from 'ws';
 import { MobileGateway } from '../mobile.mjs';
 import { Attachments } from '../attachments.mjs';
@@ -105,6 +106,42 @@ test('a paired phone reads the terminal menu with its conversation and answers i
   assert.equal((await request(route, answer, device.cookie)).status, 409);
   session.process = null;
   assert.equal((await request(`/sessions/${id}/messages`, undefined, device.cookie)).data.prompt, null);
+});
+
+test('an unchanged conversation is not sent to the phone again, and a changed one is', async t => {
+  const { gateway, request, pair, id } = await fixture(t), { cookie } = await pair();
+  let text = 'First answer. '.repeat(300);
+  gateway.transcripts.read = async () => ({ supported: true, messages: [{ id: 'one', role: 'assistant', text, at: '' }] });
+  const first = (await request(`/sessions/${id}/messages`, undefined, cookie)).data;
+  assert.equal(first.messages[0].text, text); assert.match(first.revision, /^[\w-]{22}$/);
+  assert.deepEqual((await request(`/sessions/${id}/messages?known=${first.revision}`, undefined, cookie)).data, { unchanged: true, revision: first.revision });
+  text += 'More.';
+  const next = (await request(`/sessions/${id}/messages?known=${first.revision}`, undefined, cookie)).data;
+  assert.equal(next.messages[0].text, text); assert.notEqual(next.revision, first.revision);
+});
+
+test('the phone gets text files and long answers compressed, with the same content', async t => {
+  const { gateway, pair, repo, id } = await fixture(t), { cookie } = await pair(), code = 'export const value = 1;\n'.repeat(400);
+  await mkdir(path.join(repo, 'ui/assets')); const hashed = path.join(repo, 'ui/assets/App-Ab12_-xY.js');
+  await writeFile(hashed, code); await writeFile(path.join(repo, 'ui/assets/plain.css'), code); await writeFile(path.join(repo, 'ui/assets/logo-Ab12Cd34.png'), Buffer.alloc(4000, 1));
+  const get = (route, headers = {}) => new Promise((resolve, reject) => http.get(gateway.origin + route, { headers }, response => {
+    const parts = []; response.on('data', part => parts.push(part)); response.on('end', () => resolve({ headers: response.headers, data: Buffer.concat(parts), status: response.statusCode }));
+  }).on('error', reject));
+  const open = { br: brotliDecompressSync, gzip: gunzipSync };
+  for (const encoding of ['br', 'gzip']) {
+    const packed = await get('/assets/App-Ab12_-xY.js', { 'Accept-Encoding': encoding });
+    assert.equal(packed.headers['content-encoding'], encoding); assert.match(packed.headers['content-type'], /javascript/); assert.equal(packed.headers['x-frame-options'], 'DENY');
+    assert.ok(packed.data.length < code.length / 5); assert.equal(open[encoding](packed.data).toString(), code);
+    assert.equal(packed.headers['cache-control'], 'private, max-age=31536000, immutable');
+  }
+  assert.equal((await get('/assets/plain.css', { 'Accept-Encoding': 'gzip' })).headers['cache-control'], 'private, max-age=3600');
+  const plain = await get('/assets/App-Ab12_-xY.js'); assert.equal(plain.headers['content-encoding'], undefined); assert.equal(plain.data.toString(), code);
+  assert.equal((await get('/assets/logo-Ab12Cd34.png', { 'Accept-Encoding': 'gzip, br' })).headers['content-encoding'], undefined);
+  // A file that changed is packed again.
+  await writeFile(hashed, code + '// new'); assert.match(gunzipSync((await get('/assets/App-Ab12_-xY.js', { 'Accept-Encoding': 'gzip' })).data).toString(), /new$/);
+  gateway.transcripts.read = async () => ({ supported: true, messages: [{ id: 'one', role: 'assistant', text: code, at: '' }] });
+  const answer = await get(`/mobile/api/sessions/${id}/messages`, { Cookie: cookie, 'Accept-Encoding': 'gzip' });
+  assert.equal(answer.headers['content-encoding'], 'gzip'); assert.equal(answer.headers['cache-control'], 'no-store'); assert.equal(JSON.parse(gunzipSync(answer.data)).messages[0].text, code);
 });
 
 test('mobile close uses the shared close action, retains history and rejects untrusted requests', async t => {

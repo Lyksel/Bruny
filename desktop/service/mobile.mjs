@@ -4,8 +4,7 @@ import path from 'node:path';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { WebSocketServer, WebSocket } from 'ws';
-import QRCode from 'qrcode';
-import { body, equalSecret, json, publicError, readJson, realFile, saveJson, secret, sleep } from './util.mjs';
+import { body, conversationReply, equalSecret, json, publicError, readJson, realFile, saveJson, secret, sleep } from './util.mjs';
 import { serveFile } from './files.mjs';
 import { MAX_IMAGE_BYTES, attachmentText } from './attachments.mjs';
 import { inventory } from './agents.mjs';
@@ -18,7 +17,8 @@ import { MobileReports } from './mobile-reports.mjs';
 import { MobileDictation } from './mobile-dictation.mjs';
 import { answerPrompt, readPrompt } from './terminal-prompt.mjs';
 import { MobilePush } from './mobile-push.mjs';
-import { surfaceView } from './sessions.mjs';
+import { sessionNews, surfaceView } from './sessions.mjs';
+import { servePacked } from './packed.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -63,7 +63,7 @@ export class MobileGateway {
     this.server.requestTimeout = 30000; this.server.headersTimeout = 15000;
     await new Promise((resolve, reject) => { this.server.once('error', reject); this.server.listen(0, '127.0.0.1', resolve); });
     this.localOrigin = `http://127.0.0.1:${this.server.address().port}`;
-    this.wss = new WebSocketServer({ noServer: true, maxPayload: 8192 });
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: 8192, perMessageDeflate: { threshold: 1400, serverNoContextTakeover: true, clientNoContextTakeover: true, zlibDeflateOptions: { level: 4 } } });
     this.server.on('upgrade', (request, socket, head) => {
       try {
         this.checkRequest(request, true);
@@ -72,8 +72,9 @@ export class MobileGateway {
         this.wss.handleUpgrade(request, socket, head, ws => this.connect(ws, device));
       } catch { socket.destroy(); }
     });
+    this.news = sessionNews();
     this.handlers = {
-      session: session => { if (session.agent !== 'shell') { this.broadcast({ type: 'session', session: surfaceView(session, 'phone') }); this.push.session(session); } },
+      session: session => { if (session.agent !== 'shell') { const seen = surfaceView(session, 'phone'); if (this.news(seen)) this.broadcast({ type: 'session', session: seen }); this.push.session(session); } },
       output: output => { for (const ws of this.clients) if (ws.sessionId === output.id) { if (ws.bufferedAmount > 2 * 1024 * 1024) ws.close(1013, 'Reconnect'); else send(ws, { type: 'output', ...output }); } },
       'screen-cleared': value => this.broadcast({ type: 'screen-cleared', ...value }),
       'terminal-resized': value => this.broadcast({ type: 'terminal-resized', ...value }),
@@ -130,7 +131,7 @@ export class MobileGateway {
     const token = secret(), code = String(randomInt(10000000, 100000000)), expires = Date.now() + PAIR_TTL;
     this.pairing = { hash: digest(token), codeHash: digest(code), expires };
     const url = `${this.origin}/mobile/#pair=${token}`;
-    return { url, code, expires, qr: await QRCode.toDataURL(url, { width: 280, margin: 2, errorCorrectionLevel: 'M' }) };
+    return { url, code, expires, qr: await (await import('qrcode')).default.toDataURL(url, { width: 280, margin: 2, errorCorrectionLevel: 'M' }) };
   }
   source(request) {
     const remote = request?.socket?.remoteAddress || 'local';
@@ -229,7 +230,7 @@ export class MobileGateway {
   connect(ws, device) {
     ws.deviceId = device.id; ws.alive = true; ws.sessionId = null; ws.viewing = null; this.clients.add(ws);
     device.lastSeen = new Date().toISOString(); this.save().catch(() => {}); this.notify();
-    send(ws, { type: 'connected', sessions: this.list() });
+    this.news.forget(); send(ws, { type: 'connected', sessions: this.list() });
     ws.on('pong', () => { ws.alive = true; if (this.validDevice(device)) this.touch(device); });
     ws.on('message', async raw => {
       try {
@@ -305,6 +306,7 @@ export class MobileGateway {
   }
   async request(request, response) {
     response.setHeader('Cache-Control', 'no-store'); response.setHeader('X-Content-Type-Options', 'nosniff'); response.setHeader('Referrer-Policy', 'no-referrer');
+    response.packed = /\bgzip\b/.test(request.headers['accept-encoding'] || '');
     try {
       if (request.url.startsWith('/mobile/view/')) return await this.reports.serve(request, response, new URL(request.url, this.origin || this.localOrigin));
       const mutation = !['GET', 'HEAD'].includes(request.method);
@@ -379,7 +381,7 @@ export class MobileGateway {
         if (match) {
           const session = this.session(match[1]);
           // The same terminal menu and one-use answer the desktop Conversation offers.
-          if (method === 'GET' && match[2] === 'messages') return json(response, 200, { ...(await this.conversationMedia.present(await this.transcripts.read(session), session, device.id)), prompt: session.process ? await readPrompt(this.sessions, session.id) : null });
+          if (method === 'GET' && match[2] === 'messages') return json(response, 200, conversationReply({ ...(await this.conversationMedia.present(await this.transcripts.read(session), session, device.id)), prompt: session.process ? await readPrompt(this.sessions, session.id) : null }, url.searchParams.get('known')));
           if (method === 'POST' && match[2] === 'prompt') return json(response, 200, await answerPrompt(this.sessions, session.id, data.id, data.choice));
           if (method === 'POST' && match[2] === 'read-aloud') {
             const controller = new AbortController(); let complete = false;
@@ -416,8 +418,9 @@ export class MobileGateway {
       if (!relative) fail('Not found', 404);
       const { file, info } = await realFile(this.uiDir, relative);
       if (!info.isFile()) fail('Not found', 404);
-      await serveFile(request, response, file, info, {
-        'Cache-Control': route.startsWith('/assets/') ? 'private, max-age=3600' : 'no-store', 'X-Frame-Options': 'DENY',
+      await servePacked(request, response, file, info, {
+        // The build names these files after their contents, so one never changes.
+        'Cache-Control': /^\/assets\/.+-[\w-]{8}\.\w+$/.test(route) ? 'private, max-age=31536000, immutable' : route.startsWith('/assets/') ? 'private, max-age=3600' : 'no-store', 'X-Frame-Options': 'DENY',
         'Content-Security-Policy': `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' ${this.origin.replace(/^http/, 'ws')}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
       });
     } catch (error) { if (!response.headersSent) json(response, error.status || 400, { error: publicError(error), ...(error.details && { details: error.details }) }); else response.destroy(); }

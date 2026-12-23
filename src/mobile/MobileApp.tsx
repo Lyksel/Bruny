@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { AgentLogo, Icon, Nose } from '../desktop/Icons'
 import SystemEvent, { type SystemEventData } from './SystemEvent'
@@ -11,7 +11,6 @@ import { useStartChat } from './useStartChat'
 import { chatActivityLabel } from '../desktop/chatActivity'
 import { chooseMobileDictation, disconnectMobile, mobileApi, mobileEvent, reconnectMobile, onMobileEvent, selectMobileChat, startMobile, useMobile } from './client'
 import { installMobileBack, mobileChatPosition, saveMobileChatPosition, setMobileHistory, setMobileView, useMobileNavigation } from './app-state'
-import Terminal from './Terminal'
 import Composer from './Composer'
 import ConversationImages from './ConversationImages'
 import { spokenText, useReadAloud } from './useReadAloud'
@@ -26,6 +25,18 @@ import { visibleUserMessage } from './workspace-context'
 import TerminalPrompt, { type PromptChoice, type TerminalPromptData } from '../components/TerminalPrompt'
 import Limits, { LimitsStrip, useLimits } from './Limits'
 import './mobile.css'
+
+// The terminal is the largest part of the app. The chats show without it; it follows once they are there.
+const loadTerminal = () => import('./Terminal')
+const Terminal = lazy(() => loadTerminal().catch(() => ({ default: TerminalMissing })))
+function TerminalMissing({ id }: { id: string }) {
+  return <div className="mobile-terminal" data-chat={id}><p className="mobile-terminal-hint">The terminal could not be loaded. Check the connection.<button onClick={() => location.reload()}>Try again</button></p></div>
+}
+const markdownParts: Components = { img: () => null, a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{children}</a> }
+// The conversation is checked every two seconds; only a message that changed is drawn again.
+const MessageText = memo(function MessageText({ text, user }: { text: string; user: boolean }) {
+  return <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownParts}>{user ? visibleUserMessage(text) : text}</ReactMarkdown>
+})
 
 interface Pending { id: string; claim: string; code: string }
 interface ToolActivity { id: string; name: string; status: 'running' | 'completed' | 'failed'; at: string }
@@ -91,7 +102,7 @@ function Conversation({ session, active }: { session: ChatSession; active: boole
   function showConversation() { if (mode !== 'messages') restored.current = false; setMode('messages'); void reloadConversation.current?.() }
   const modeGesture = useRef<{ x: number; y: number; id: number } | null>(null), suppressModeClick = useRef(false)
   const [checkedAt, setCheckedAt] = useState(0), [changedAt, setChangedAt] = useState(() => Date.now()), [readError, setReadError] = useState(''), [now, setNow] = useState(() => Date.now())
-  const transcriptFingerprint = useRef('')
+  const transcriptFingerprint = useRef(''), revision = useRef('')
   useEffect(() => {
     if (!active) return
     let stopped = false, working = false
@@ -99,8 +110,10 @@ function Conversation({ session, active }: { session: ChatSession; active: boole
       if (working || document.visibilityState === 'hidden') return
       working = true
       try {
-        const result = await mobileApi<{ messages: Message[]; supported: boolean; activity?: ToolActivity[]; agents?: WorkingAgent[]; commands?: BackgroundCommand[]; prompt?: TerminalPromptData | null }>(`/sessions/${session.id}/messages`)
-        if (!stopped) {
+        const result = await mobileApi<{ unchanged?: boolean; revision?: string; messages: Message[]; supported: boolean; activity?: ToolActivity[]; agents?: WorkingAgent[]; commands?: BackgroundCommand[]; prompt?: TerminalPromptData | null }>(`/sessions/${session.id}/messages${revision.current ? `?known=${revision.current}` : ''}`)
+        if (!stopped && result.unchanged) { const at = Date.now(); setCheckedAt(at); setNow(at); setReadError('') }
+        else if (!stopped) {
+          revision.current = result.revision || ''
           const at = Date.now(), fingerprint = JSON.stringify(result.messages)
           if (fingerprint !== transcriptFingerprint.current) { transcriptFingerprint.current = fingerprint; setChangedAt(at) }
           setMessages(result.messages); setPrompt(result.prompt || null); setActivity(result.activity || []); setBackground({ agents: result.agents, commands: result.commands }); setSupported(result.supported); setCheckedAt(at); setNow(at); setReadError('')
@@ -148,10 +161,10 @@ function Conversation({ session, active }: { session: ChatSession; active: boole
       }}
       onClickCapture={event => { if (suppressModeClick.current) { event.preventDefault(); event.stopPropagation(); suppressModeClick.current = false } }}
     ><button className={mode === 'messages' ? 'active' : ''} onClick={showConversation}>Conversation</button><button className={mode === 'terminal' ? 'active' : ''} onClick={() => { speech.stop(); setMode('terminal') }}>Terminal</button></div><MuteChat id={session.id} onError={setError} /><ActivityStatus session={session} connected={state.connected} /></div>
-    {mode === 'terminal' ? <Terminal id={session.id} /> : <div className="mobile-message-pane"><div className="mobile-messages" ref={scroller} onScroll={() => { const box = scroller.current; if (box) { const nearEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 100; if (!restored.current) return; follow.current = nearEnd; saveMobileChatPosition(session.id, { top: box.scrollTop, follow: nearEnd }); setShowJump(!nearEnd) } }}>
+    {mode === 'terminal' ? <Suspense fallback={<div className="mobile-terminal"><p className="mobile-terminal-hint">Opening the terminal…</p></div>}><Terminal id={session.id} /></Suspense> : <div className="mobile-message-pane"><div className="mobile-messages" ref={scroller} onScroll={() => { const box = scroller.current; if (box) { const nearEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 100; if (!restored.current) return; follow.current = nearEnd; saveMobileChatPosition(session.id, { top: box.scrollTop, follow: nearEnd }); setShowJump(!nearEnd) } }}>
       <div className="mobile-history-note">{checkedAt ? `Transcript checked ${new Date(checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Loading conversation…'}{messages[messages.length - 1]?.at && ` · Last message ${new Date(messages[messages.length - 1].at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}</div>
       {(readError || (session.activity === 'working' && now - changedAt >= 45000)) && <div className="mobile-transcript-status" role="status"><p>{readError || 'Conversation has not updated recently. The terminal may have newer output.'}</p><button onClick={() => { speech.stop(); setMode('terminal') }}>Open terminal<Icon name="arrow" size={15} /></button></div>}
-      {messages.map((message, index) => message.role === 'system' ? message.event && <SystemEvent key={message.id} event={message.event} time={message.at ? new Date(message.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : undefined} /> : <article className={`mobile-message ${message.role}`} key={message.id}><header>{message.role === 'user' ? 'You' : <><AgentLogo agent={session.agent} size={15} />{session.agent === 'claude' ? 'Claude' : session.agent === 'antigravity' ? 'Antigravity' : session.agent === 'opencode' ? 'OpenCode' : 'Codex'}</>}{message.at && <time>{new Date(message.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}</header><div className="mobile-message-copy"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ img: () => null, a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{children}</a> }}>{message.role === 'user' ? visibleUserMessage(message.text) : message.text}</ReactMarkdown></div><ConversationImages images={message.images} />{index === readEnd && message.role === 'assistant' && messages.slice(readStart).some(item => item.text.trim()) && <div className="mobile-read-aloud"><button type="button" disabled={!speech.supported} aria-label={speech.activeId ? speech.paused ? 'Resume reading' : 'Pause reading' : 'Read aloud'} title={!speech.supported ? 'Read aloud is unavailable in this browser' : speech.activeId ? speech.paused ? 'Resume reading' : 'Pause reading' : 'Read from your last message to this reply'} onClick={() => { if (speech.activeId) speech.togglePause(); else speech.read(message.id, Array.from(scroller.current?.querySelectorAll<HTMLElement>('.mobile-message-copy') || []).slice(readStart, readEnd + 1).map(spokenText).filter(Boolean).join('\n\n')) }}><Icon name={speech.activeId ? speech.paused ? 'play' : 'pause' : 'speaker'} size={19} /></button>{speech.activeId && <button type="button" aria-label="Stop reading" title="Stop reading" onClick={speech.stop}><Icon name="stop" size={17} /></button>}{speech.loading && <span role="status">Preparing audio…</span>}</div>}</article>)}
+      {messages.map((message, index) => message.role === 'system' ? message.event && <SystemEvent key={message.id} event={message.event} time={message.at ? new Date(message.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : undefined} /> : <article className={`mobile-message ${message.role}`} key={message.id}><header>{message.role === 'user' ? 'You' : <><AgentLogo agent={session.agent} size={15} />{session.agent === 'claude' ? 'Claude' : session.agent === 'antigravity' ? 'Antigravity' : session.agent === 'opencode' ? 'OpenCode' : 'Codex'}</>}{message.at && <time>{new Date(message.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}</header><div className="mobile-message-copy"><MessageText text={message.text} user={message.role === 'user'} /></div><ConversationImages images={message.images} />{index === readEnd && message.role === 'assistant' && messages.slice(readStart).some(item => item.text.trim()) && <div className="mobile-read-aloud"><button type="button" disabled={!speech.supported} aria-label={speech.activeId ? speech.paused ? 'Resume reading' : 'Pause reading' : 'Read aloud'} title={!speech.supported ? 'Read aloud is unavailable in this browser' : speech.activeId ? speech.paused ? 'Resume reading' : 'Pause reading' : 'Read from your last message to this reply'} onClick={() => { if (speech.activeId) speech.togglePause(); else speech.read(message.id, Array.from(scroller.current?.querySelectorAll<HTMLElement>('.mobile-message-copy') || []).slice(readStart, readEnd + 1).map(spokenText).filter(Boolean).join('\n\n')) }}><Icon name={speech.activeId ? speech.paused ? 'play' : 'pause' : 'speaker'} size={19} /></button>{speech.activeId && <button type="button" aria-label="Stop reading" title="Stop reading" onClick={speech.stop}><Icon name="stop" size={17} /></button>}{speech.loading && <span role="status">Preparing audio…</span>}</div>}</article>)}
       {!messages.length && <div className="mobile-chat-empty"><Icon name="chats" size={30} /><h2>{supported ? 'Ready for your next thought' : 'This chat is in the terminal'}</h2><p>{supported ? 'Messages will appear here as your agent writes its conversation history.' : 'Open the live terminal to read the conversation or respond to a CLI prompt.'}</p><button onClick={() => { speech.stop(); setMode('terminal') }}>Open terminal<Icon name="arrow" size={15} /></button></div>}
       {!!activity.length && <details className="mobile-tool-activity" aria-label="Recent tool activity"><summary>Recent activity</summary>{activity.map(item => <div key={item.id}><Icon name={item.status === 'running' ? 'terminal' : item.status === 'failed' ? 'bell' : 'history'} size={14} /><span>{item.name}</span><small>{item.status === 'running' && !running ? 'Interrupted' : item.status}{item.at && ` · ${new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}</small></div>)}</details>}
       {prompt && <TerminalPrompt prompt={prompt} answering={answering} onAnswer={choice => void answer(choice)} onOpenTerminal={() => { speech.stop(); setMode('terminal') }} />}
@@ -199,6 +212,7 @@ export default function MobileApp() {
   useEffect(() => { if (state.ready && state.authenticated && view === 'chat' && !session) setMobileView('list') }, [state.ready, state.authenticated, view, session])
   useEffect(() => state.authenticated ? installMobileBack() : undefined, [state.authenticated])
   function open(id: string) { selectMobileChat(id); setCloseError(''); setMobileView('chat') }
+  useEffect(() => { if (!state.connected) return; const timer = window.setTimeout(() => void loadTerminal().catch(() => {}), 3000); return () => clearTimeout(timer) }, [state.connected])
   const [placing, setPlacing] = useState<{ group: string; cwd: string } | null>(null)
   const [adding, setAdding] = useState<string | null>(null), starting = useStartChat(open)
   const openRef = useRef(open)

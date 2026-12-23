@@ -38,6 +38,16 @@ const publicSession = session => {
 /** A chat as the window (`desktop`) or a phone sees it: put away there, it is in History and says where it goes on. */
 export const surfaceView = (session, surface) => session.open && session.closedOn === surface ? { ...session, open: false, stillOn: [surface === 'phone' ? 'your PC' : 'your phone'] } : session;
 
+/** Whether a chat looks different than the last time it was sent. When something was last typed or
+ * printed is not shown anywhere, so it alone makes no window draw again. `forget` belongs to every
+ * new connection: that window got its own full list. */
+export function sessionNews() {
+  const sent = new Map();
+  const isNew = session => { const text = JSON.stringify({ ...session, lastInputAt: null, lastOutputAt: null }); if (sent.get(session.id) === text) return false; sent.set(session.id, text); return true; };
+  isNew.forget = () => sent.clear();
+  return isNew;
+}
+
 // Grouped tabs sit together at the position of their earliest open member; a tab
 // without a group keeps its own position. The frontend (chatOrder.ts) mirrors this.
 export const groupRanks = items => {
@@ -76,7 +86,7 @@ export class Sessions extends EventEmitter {
       this.items.set(item.id, item);
       if (item.open) await this.hydrate(item);
     }
-    this.timer = setInterval(() => { if (this.dirty) this.persist().catch(error => this.emit('service-error', error)); }, 3000);
+    this.timer = setInterval(() => { if (this.dirty) this.persist({ routine: true }).catch(error => this.emit('service-error', error)); }, 3000);
     this.timer.unref();
     return this;
   }
@@ -98,6 +108,10 @@ export class Sessions extends EventEmitter {
       const terminal = new Terminal({ cols: session.cols || 90, rows: session.rows || 32, scrollback: 3000, allowProposedApi: true });
       const serializer = new TerminalSnapshotAddon();
       terminal.loadAddon(serializer);
+      // Counts what changes the screen, so that saving leaves out terminals that rest.
+      session.drawn = 1;
+      const write = terminal.write.bind(terminal); terminal.write = (data, done) => { if (data.length) session.drawn++; write(data, done); };
+      terminal.onResize(() => { session.drawn++; });
       session.terminal = terminal; session.serializer = serializer;
       const screen = await readJson(path.join(this.stateDir, `screen-${session.id}.json`), null);
       if (screen?.data) await new Promise(resolve => terminal.write(screen.data, resolve));
@@ -506,6 +520,7 @@ export class Sessions extends EventEmitter {
       }, 500);
     } else session.process.write(data);
     // Terminal replies, focus changes and mouse reports are not manual typing.
+    const before = `${session.attention} ${session.updatedAt} ${session.hasConversation}`;
     if (!coordinator && !terminalReport(data)) { session.attention = false; session.lastInputAt = new Date().toISOString(); }
     if (data.includes('\r') || submit) {
       this.beginDiscovery(session);
@@ -514,7 +529,8 @@ export class Sessions extends EventEmitter {
       if (!['shell', 'antigravity'].includes(session.agent)) session.hasConversation = true;
       session.updatedAt = new Date().toISOString();
     }
-    this.changed(session);
+    // A single key changes nothing that a window shows.
+    if (submit || before !== `${session.attention} ${session.updatedAt} ${session.hasConversation}` || /[\r\n]/.test(data)) this.changed(session); else this.dirty = true;
     return { delivered: true, sessionId: id, name: session.name, note: 'Text delivered to the terminal. Check the screen for CLI readiness or permission prompts; delivery does not confirm the agent accepted the task.' };
   }
 
@@ -731,7 +747,7 @@ export class Sessions extends EventEmitter {
   }
   async clearScreen(id) {
     const session = this.get(id); await this.hydrate(session);
-    session.terminal.clear(); this.dirty = true;
+    session.terminal.clear(); session.drawn++; this.dirty = true;
     await this.persist(); this.emit('screen-cleared', { id });
     return { cleared: true, note: 'Visible scrollback cleared. The native agent conversation is unchanged.' };
   }
@@ -886,23 +902,30 @@ export class Sessions extends EventEmitter {
     return Array.isArray(backup.value) ? backup.value : [];
   }
 
-  async persist() {
+  // `routine` is the save every few seconds while something happens.
+  async persist({ routine = false } = {}) {
     this.saveChain = this.saveChain.catch(() => {}).then(async () => {
       this.dirty = false;
       const list = this.list().map(item => ({ ...item, projectGroup: this.items.get(item.id).projectGroup || undefined, ran: this.ran ? this.ran.has(item.id) : this.runs(this.items.get(item.id)) }));
-      await saveJson(path.join(this.stateDir, 'sessions.json'), list);
-      // A second durable copy, written after the main file, for recovery.
-      const text = JSON.stringify(list);
-      if (text !== this.backupText) { await saveJson(path.join(this.stateDir, 'sessions.json.bak'), list); this.backupText = text; }
+      // Only the time of the last output is new while an agent works: twice a minute is enough for that.
+      const text = JSON.stringify(list), steady = JSON.stringify(list.map(item => ({ ...item, lastOutputAt: null })));
+      if (routine && steady === this.steadyText && Date.now() - this.listSavedAt < 30_000) this.dirty = text !== this.backupText;
+      else {
+        await saveJson(path.join(this.stateDir, 'sessions.json'), list);
+        // A second durable copy, written after the main file, for recovery.
+        if (text !== this.backupText) { await saveJson(path.join(this.stateDir, 'sessions.json.bak'), list); this.backupText = text; }
+        this.steadyText = steady; this.listSavedAt = Date.now();
+      }
       let screenError;
       for (const session of this.items.values()) {
-        if (!session.terminal) continue;
+        if (!session.terminal || session.drawn === session.savedDrawn) continue;
         try {
+          const drawn = session.drawn;
           await new Promise(resolve => session.terminal.write('', resolve));
           const data = session.serializer.serialize({ scrollback: 1500 });
-          if (data === session.savedScreen) continue;
+          if (data === session.savedScreen) { session.savedDrawn = drawn; continue; }
           await saveJson(path.join(this.stateDir, `screen-${session.id}.json`), { data });
-          session.savedScreen = data;
+          session.savedScreen = data; session.savedDrawn = drawn;
         } catch (error) { screenError ??= error; }
       }
       if (screenError) throw screenError;

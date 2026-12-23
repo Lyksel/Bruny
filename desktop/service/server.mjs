@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import { readFile, stat, realpath } from 'node:fs/promises';
@@ -6,7 +6,7 @@ import { watch } from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
 import { parse as parseEnv } from 'dotenv';
 import os from 'node:os';
-import { Sessions, surfaceView } from './sessions.mjs';
+import { Sessions, sessionNews, surfaceView } from './sessions.mjs';
 import { AlwaysOn, clonedProjects } from './always-on.mjs';
 import { Coordinator, openChatArguments } from './coordinator.mjs';
 import { coordinatorAgents } from './coordinator-agents.mjs';
@@ -24,7 +24,7 @@ import { QuickActions } from './quick-actions.mjs';
 import { defaultVoiceStyle, voiceSession } from './voice-profile.mjs';
 import { NativeSettings } from './native-settings.mjs';
 import { McpInventory } from './mcp.mjs';
-import { body, equalSecret, expandHome, json, publicError, readJson, realFile, saveJson, secret } from './util.mjs';
+import { body, conversationReply, equalSecret, expandHome, json, publicError, readJson, realFile, saveJson, secret } from './util.mjs';
 import { ProjectAdapterRegistry } from './project-adapters/registry.mjs';
 import { KnowledgeManager, MarkdownKnowledgeProvider } from './knowledge/providers.mjs';
 import { IntegrationManager } from './integrations/manager.mjs';
@@ -376,7 +376,8 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   coordinator.on('state', state => broadcast('coordinator-state', { state }));
   coordinator.on('result', operation => broadcast('coordinator-result', { operation }));
   coordinator.on('error-detail', error => broadcast('service-error', { error }));
-  sessions.on('session', session => { broadcast('session', { session: seenHere(session) }); integrations.publish('session', { event: session.status, session }).catch(() => {}); });
+  const news = sessionNews();
+  sessions.on('session', session => { const seen = seenHere(session); if (news(seen)) broadcast('session', { session: seen }); integrations.publish('session', { event: session.status, session }).catch(() => {}); });
   sessions.on('screen-cleared', ({ id }) => broadcast('screen-cleared', { id }));
   sessions.on('service-error', error => broadcast('service-error', { error: publicError(error) }));
   sessions.on('output', output => {
@@ -675,9 +676,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
             const value = await conversationMedia.present(await transcripts.read(session), session, 'desktop', grant => `/media/${session.id}/${grant}`);
             // Bruny answers Claude Code's cache warning itself while it applies a footer model change.
             const reply = { ...value, prompt: session.process && !switchingModel(id) ? await readPrompt(sessions, id) : null };
-            // The window asks every two seconds. Without news it gets one line instead of the whole conversation.
-            const revision = createHash('sha256').update(JSON.stringify(reply)).digest('base64url').slice(0, 22);
-            return json(response, 200, url.searchParams.get('known') === revision ? { unchanged: true, revision } : { ...reply, revision });
+            return json(response, 200, conversationReply(reply, url.searchParams.get('known')));
           }
           if (method === 'GET' && action === 'commands') { const session = sessions.get(id); return json(response, 200, await chatCommands(session.agent, session.cwd, { ...mcpOptions, env: accountEnvironment(session.agent, session.home, mcpOptions?.env) })); }
           if (method === 'GET' && action === 'stats') {
@@ -780,6 +779,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
     wss.handleUpgrade(request, socket, head, ws => wss.emit('connection', ws));
   });
   wss.on('connection', ws => {
+    news.forget();
     ws.authenticated = false; ws.sessionId = null;
     const authTimer = setTimeout(() => ws.close(1008, 'Authentication required'), 5000);
     ws.on('message', async raw => {

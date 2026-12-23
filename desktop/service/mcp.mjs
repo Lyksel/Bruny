@@ -4,10 +4,6 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { parse as toml } from 'smol-toml';
 import { parse as dotenv } from 'dotenv';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { commandPath } from './agents.mjs';
 import { macLocale, terminateProcessTree } from './platform.mjs';
 
@@ -185,7 +181,8 @@ export class McpInventory {
         canCheck: !disabled && !hostManaged && !approvalNeeded && !missing.size && (transport !== 'stdio' || !!executable) && !config.http_headers_helper,
       };
       servers.push(data);
-      const childEnv = { ...getDefaultEnvironment(), ...macLocale(), ...object(expanded.env) };
+      // The transport adds the variables that are safe to inherit.
+      const childEnv = { ...macLocale(), ...object(expanded.env) };
       for (const variable of config.env_vars || []) { const name = typeof variable === 'string' ? variable : variable.name; if (env[name] != null) childEnv[name] = env[name]; }
       raw.set(id, { data, fingerprint, config: expanded, headers, command: executable, cwd, env: childEnv });
     }
@@ -215,6 +212,7 @@ export class McpInventory {
 }
 
 async function probeServer(entry, signal) {
+  const [{ Client }, { StdioClientTransport }, { StreamableHTTPClientTransport }, { SSEClientTransport }] = await Promise.all([import('@modelcontextprotocol/sdk/client/index.js'), import('@modelcontextprotocol/sdk/client/stdio.js'), import('@modelcontextprotocol/sdk/client/streamableHttp.js'), import('@modelcontextprotocol/sdk/client/sse.js')]);
   const client = new Client({ name: 'mrmak-connection-check', version: '0.1.0' }, { capabilities: {} });
   let closing = false;
   const options = { requestInit: { headers: entry.headers, redirect: 'error' }, fetch: (url, init) => fetch(url, { ...init, redirect: 'error', signal: closing ? AbortSignal.timeout(1500) : signal }) };

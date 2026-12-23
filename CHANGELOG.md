@@ -18,6 +18,7 @@
 - Start every new chat with the defaults from Settings. Choosing something else once no longer changes them, and what was used last in a project no longer counts.
 - Ask **Where should it run?** after the plus of a project when there is more than one computer, on the phone too. The usual computer is chosen; Enter starts.
 - Do less work: an unchanged conversation is no longer sent again every two seconds, events of other chats no longer redraw the open one, long conversations show their newest messages first, and a Workspace nobody opened loads nothing.
+- Run lighter everywhere: Bruny starts faster, typing no longer redraws the window, only screens that changed are saved, and looking up the chats of a shared computer costs it next to nothing. The phone receives the app and its conversations compressed, keeps the app for the next start and asks only for what is new.
 - Rename the app to **Bruny**, with its own logo for both windows, the taskbar, the phone and macOS. Chats, settings and the `.mrmak` folder stay where they are.
 - Give every action in Chats a word next to its icon, all in one bar: New chat, Find, History, the state of your computers, Talk, Workspace, Settings and **Quit**.
 - Ask three questions in New chat: what it is about, which project, who does the work. The rest stays under **More options**.

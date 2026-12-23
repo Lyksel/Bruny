@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, open, readFile, readdir, rm, rmdir, stat, utimes, write
 import os from 'node:os';
 import path from 'node:path';
 import { saveJson, sleep } from '../util.mjs';
-import { Sessions } from '../sessions.mjs';
+import { Sessions, sessionNews } from '../sessions.mjs';
 
 const write = (terminal, data) => new Promise(resolve => terminal.write(data, resolve));
 async function directory(t) {
@@ -136,6 +136,35 @@ test('metadata and other chat activity do not rewrite an unchanged screen', asyn
   await write(sessions.get('idle').terminal, '\r\nIdle chat now changed');
   await sessions.persist();
   assert.match(JSON.parse(await readFile(file, 'utf8')).data, /Idle chat now changed/);
+});
+
+test('a routine save looks only at screens that changed and spares a list with nothing new', async t => {
+  const root = await directory(t);
+  const sessions = await sessionStore(t, root, ['idle', 'busy']);
+  await sessions.persist();
+  let looked = 0; const idle = sessions.get('idle'), serialize = idle.serializer.serialize.bind(idle.serializer);
+  idle.serializer.serialize = options => { looked++; return serialize(options); };
+  const file = path.join(root, 'sessions.json'), past = new Date('2000-01-01T00:00:00Z'), old = async () => (await stat(file)).mtimeMs === past.getTime();
+  await utimes(file, past, past);
+  await write(sessions.get('busy').terminal, '\r\nFresh output'); sessions.get('busy').lastOutputAt = new Date().toISOString();
+  await sessions.persist({ routine: true });
+  assert.equal(looked, 0); assert.equal(await old(), true); assert.equal(sessions.dirty, true, 'the output time is still to be saved');
+  assert.match(JSON.parse(await readFile(path.join(root, 'screen-busy.json'), 'utf8')).data, /Fresh output/);
+  // Anything else is saved at once, and so is everything on an explicit save such as Quit.
+  sessions.rename('idle', 'New name'); await sessions.persist({ routine: true });
+  assert.equal(await old(), false); assert.equal(sessions.dirty, false);
+  await utimes(file, past, past); sessions.get('busy').lastOutputAt = '2030-01-01T00:00:00.000Z'; await sessions.persist();
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).find(item => item.id === 'busy').lastOutputAt, '2030-01-01T00:00:00.000Z');
+  idle.terminal.resize(70, 20); await sessions.persist({ routine: true });
+  assert.equal(looked, 1);
+});
+
+test('a chat is announced again only when something visible changed, and in full after a new connection', () => {
+  const news = sessionNews(), chat = { id: 'one', name: 'Chat', unread: false, lastInputAt: null, lastOutputAt: null };
+  assert.equal(news(chat), true);
+  assert.equal(news({ ...chat, lastInputAt: 'now', lastOutputAt: 'now' }), false);
+  assert.equal(news({ ...chat, unread: true }), true); assert.equal(news(chat), true); assert.equal(news(chat), false);
+  news.forget(); assert.equal(news(chat), true);
 });
 
 test('a failed screen does not block other snapshots and stays pending for the next autosave', async t => {

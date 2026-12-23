@@ -1,4 +1,5 @@
-import webpush from 'web-push';
+// Loaded with the first notification, not at every start.
+const webpush = async () => (await import('web-push')).default;
 
 const fail = message => { throw Object.assign(new Error(message), { status: 400 }); };
 // The push services of Chrome and Android browsers, Firefox, Safari and Edge. The
@@ -21,7 +22,7 @@ const base64url = (value, max) => typeof value === 'string' && value.length > 0 
 // this computer. One subscription per paired device; the VAPID key pair lives in
 // mobile-access.json beside the device hashes and only its public half leaves it.
 export class MobilePush {
-  constructor(gateway, send = (subscription, payload, options) => webpush.sendNotification(subscription, payload, options)) {
+  constructor(gateway, send = async (subscription, payload, options) => (await webpush()).sendNotification(subscription, payload, options)) {
     Object.assign(this, { gateway, send });
     this.waiting = new Map(); this.answered = new Map(); this.generating = null;
   }
@@ -30,7 +31,7 @@ export class MobilePush {
   async keys() {
     if (this.gateway.state.vapid) return this.gateway.state.vapid;
     // Two first requests at once must not create two key pairs.
-    this.generating ||= (async () => { this.gateway.state.vapid = webpush.generateVAPIDKeys(); await this.gateway.save(); return this.gateway.state.vapid; })().finally(() => { this.generating = null; });
+    this.generating ||= (async () => { this.gateway.state.vapid = (await webpush()).generateVAPIDKeys(); await this.gateway.save(); return this.gateway.state.vapid; })().finally(() => { this.generating = null; });
     return this.generating;
   }
   muted() { return [...(this.gateway.state.mutedChats || [])]; }

@@ -1,7 +1,8 @@
 import { readFile, writeFile, rename, mkdir, realpath, stat, unlink, open } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { gzip } from 'node:zlib';
 
 export const secret = () => randomBytes(32).toString('base64url');
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -70,8 +71,18 @@ export async function realFile(root, relative = '') {
   return { file: actual, info: await stat(actual) };
 }
 export function json(response, status, value) {
-  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  response.end(JSON.stringify(value));
+  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, text = JSON.stringify(value);
+  // `packed` is set for a phone, whose connection is slower than compressing.
+  if (!response.packed || text.length < 1400) { response.writeHead(status, headers); response.end(text); return; }
+  gzip(text, { level: 5 }, (error, data) => {
+    if (response.destroyed) return;
+    response.writeHead(status, error ? headers : { ...headers, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' }); response.end(error ? text : data);
+  });
+}
+// A conversation is asked for every two seconds. Without news the answer is one line.
+export function conversationReply(reply, known) {
+  const revision = createHash('sha256').update(JSON.stringify(reply)).digest('base64url').slice(0, 22);
+  return known === revision ? { unchanged: true, revision } : { ...reply, revision };
 }
 export async function body(request, limit = 256 * 1024) {
   let length = 0;
