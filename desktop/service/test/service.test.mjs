@@ -171,9 +171,13 @@ test('History preserves closed and pinned chats while startup restores only open
     const imported = await service.sessions.importConversation({ agent: 'codex', nativeId: '00000000-0000-0000-0000-000000000001', name: 'System Setup', pinned: true, cwd: repo });
     assert.equal(imported.open, false);
     assert.equal(service.sessions.get(imported.id).terminal, null);
+    // A tab whose terminal has already ended waits in History after a start.
+    const ended = await service.sessions.create({ agent: 'shell', name: 'Ended task', cwd: repo });
+    await terminalReady(service, ended.id); service.sessions.input(ended.id, 'exit\r'); await until(() => service.sessions.get(ended.id).status === 'exited');
     await service.close();
     reopened = await createService({ repo, uiDir: path.join(repo, 'ui'), restoreSessions: true });
     await until(() => reopened.sessions.get(active.id).status === 'running');
+    assert.equal(reopened.sessions.get(ended.id).open, false); assert.equal(reopened.sessions.get(ended.id).process, null);
     assert.equal(reopened.sessions.get(archived.id).process, null);
     assert.equal(reopened.sessions.get(archived.id).pinned, true);
     assert.equal(reopened.sessions.get(imported.id).name, 'System Setup');
@@ -182,6 +186,25 @@ test('History preserves closed and pinned chats while startup restores only open
     assert.equal(reopened.sessions.get(imported.id).process, null);
     assert.match((await reopened.sessions.read(active.id)).screen, /RESTORE_CONTEXT_OK/);
   } finally { await reopened?.close(); await service.close(); }
+});
+
+test('the window and a phone put a chat away each for itself', { timeout: 30000 }, async () => {
+  const { service, repo, request } = await fixture();
+  try {
+    const { surfaceView } = await import('../sessions.mjs'), chat = await service.sessions.create({ agent: 'shell', name: 'Shared task', cwd: repo }), session = service.sessions.get(chat.id);
+    await terminalReady(service, chat.id); service.mobile.paired = () => true;
+    const close = (query = '') => fetch(`${service.origin}/api/sessions/${chat.id}${query}`, { method: 'DELETE', headers: { Authorization: `Bearer ${service.token}`, 'Content-Type': 'application/json' }, body: '{}' }), shown = async () => (await (await request('/history')).json()).find(item => item.id === chat.id), phone = () => surfaceView(service.sessions.list().find(item => item.id === chat.id), 'phone');
+    // Closed on the phone: the tab in the window stays.
+    service.sessions.onPhone(chat.id); await service.mobile.closeChat(chat.id, { surface: 'phone' });
+    assert.deepEqual([(await shown()).open, phone().open, phone().stillOn], [true, false, ['your PC']]); assert.ok(session.process);
+    service.sessions.openOn(chat.id, 'phone'); service.sessions.onPhone(chat.id);
+    // Closed in the window: it goes on for the phone, and opening it again joins it.
+    assert.equal((await close()).status, 200); assert.deepEqual([(await shown()).open, (await shown()).stillOn, phone().open], [false, ['your phone'], true]); assert.ok(session.process);
+    service.sessions.openOn(chat.id, 'desktop'); assert.equal((await shown()).open, true);
+    // Ending it everywhere, or closing it where it was open last, stops it.
+    await close(); await service.mobile.closeChat(chat.id, { surface: 'phone' }); assert.equal(session.process, null); assert.equal(phone().open, false); assert.equal(phone().stillOn, undefined);
+    await service.sessions.resume(chat.id); service.sessions.onPhone(chat.id); await close('?everywhere=1'); assert.equal(session.process, null); assert.equal(session.open, false);
+  } finally { await service.close(); }
 });
 
 test('pasted images are saved in inbox and inserted as a quoted path without submitting', { timeout: 20000 }, async () => {

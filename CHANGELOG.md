@@ -4,10 +4,11 @@
 
 - Keep several Claude Code and Codex accounts under **Settings > Accounts** and choose one for every new chat, for a project or as the default, on the phone too. The page shows how much of each limit is used, for Claude Code too without an open chat. Bruny never switches accounts by itself. See [Several accounts](docs/accounts.md).
 - Use the phone while your PC is off: **Settings > Phone** sets Bruny up on a Linux computer that stays on, with its own private address and pairing. See [Mobile access](docs/mobile-access.md#while-your-computer-is-off).
-- Show every chat that runs on a shared computer as a tab on all your devices, whichever one started it, also after a restart. Closing the tab ends the chat and closes it everywhere; quitting Bruny does not. Settings names chats in projects this computer does not have.
+- Show every chat that runs on a shared computer as a tab on all your devices, whichever one started it, also after a restart. Closing a tab closes it on that device only; the chat keeps running where it is still open, and the last device to close it ends it. **End everywhere** stops it at once. After a start only chats that still run come back; the others wait in History. Settings names chats in projects this computer does not have.
 - Send Ctrl and Shift combinations such as Ctrl S from the phone's Terminal, with common ones in one tap.
 - Give the phone app a new look: sections at the bottom within thumb reach, status at a glance, the logo's colors, and an Android icon with shortcuts for New chat and Workspace.
-- Sign in to an account in a clean browser window without cookies, so your browser no longer picks the account it is already signed in to.
+- Sign in to an account in a browser window of its own that remembers no account, so your usual browser no longer picks the one it is already signed in to. A chat with an account that is not signed in opens that window first.
+- See the usage limits of all accounts on the phone, above the chats and in its Settings.
 - Choose **Codex, Claude Code or Antigravity** for Talk to Bruny, under **Settings > Speech** or in its panel.
 - Fix a dead end after closing a chat whose other computer was not connected: an unexpected error no longer stops the whole service. The chat ends there at the next contact, and History says so until then. Codex and Kimi chats now end there at once, too.
 - Set up local dictation and Read aloud with one button under **Settings > Speech**. Bruny uses a suitable Python from this computer or fetches one for itself, and shows the progress.

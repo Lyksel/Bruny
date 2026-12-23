@@ -17,9 +17,15 @@ const BROWSERS = [
   { name: 'Firefox', windows: 'Mozilla Firefox/firefox.exe', mac: 'Firefox', macProgram: 'firefox', linux: ['firefox'], firefox: true },
 ];
 
+// Windows ignores the case of a variable's name, a copied environment does not: Git Bash, for
+// example, hands on PROGRAMFILES.
+export function windowsRoots(env) {
+  const read = name => Object.entries(env).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1];
+  return [...new Set([read('ProgramFiles'), read('ProgramW6432'), read('ProgramFiles(x86)'), read('LOCALAPPDATA'), 'C:\\Program Files', 'C:\\Program Files (x86)'].filter(Boolean))];
+}
 export function findBrowser(env = process.env, home = os.homedir()) {
   for (const browser of BROWSERS) {
-    const places = isWindows ? browser.windows ? [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA].filter(Boolean).map(root => path.join(root, browser.windows)) : []
+    const places = isWindows ? browser.windows ? windowsRoots(env).map(root => path.join(root, browser.windows)) : []
       : isMacOS ? ['/Applications', path.join(home, 'Applications')].map(root => path.join(root, `${browser.mac}.app`, 'Contents', 'MacOS', browser.macProgram || browser.mac))
         : browser.linux.map(name => resolveCommand(name, env, home)).filter(Boolean);
     const file = places.find(place => existsSync(place));

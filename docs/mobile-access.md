@@ -80,10 +80,14 @@ it off.
   **⇧ Shift**, then a letter or an arrow. Ctrl Z is left out: it would put the CLI to sleep. Use left
   and right to change choices in CLI menus, including reasoning effort. Wide lines scroll
   sideways so opening a phone does not resize the desktop terminal.
-- **Close chat:** use the cross in the chat header and confirm. This also
-  closes its desktop tab and stops that CLI process. The conversation stays
-  in **History**, where you can open it and choose **Resume chat**. Other chats
-  keep running; your unsent phone draft is kept.
+- **Close chat:** use the bin in the chat header and confirm. It closes on the phone
+  only: the desktop tab stays and the chat keeps running. A chat that is open nowhere else
+  ends. Bruny says where it goes on and offers **End everywhere**. The conversation stays
+  in **History**, where **Open here** or **Resume chat** brings it back; your unsent phone
+  draft is kept. Closing a tab on the PC leaves a chat you have opened on the phone there.
+- **Usage limits:** the line above the chats shows how much of each account's limits is
+  used. Tap it, or open **Settings**, for all of them with the time they reset. The
+  signed-in address never reaches the phone.
 - **Send:** sends a complete prompt to the selected CLI. Enter in the phone's
   text field adds a line break; use Send to submit. Your keyboard's dictation
   works in the same field.

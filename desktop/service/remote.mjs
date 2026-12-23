@@ -10,7 +10,7 @@ import { readCodexMetadata } from './codex-history.mjs';
 import { opencodeStatePath } from './opencode.mjs';
 import { git, inspect, integrate, repositoryRoot } from './project-git.mjs';
 import { parseListing, placeFiles, receiveFiles, storable } from './remote-files.mjs';
-import { ATTACHED, FIND, HOOKS, LIST_FILES, SEND_FILES, TRANSCRIPT, endScript, exchangeScript, followScript, historyScript, posix, startScript, values, watchScript } from './remote-scripts.mjs';
+import { ATTACHED, FIND, HOOKS, LIST_FILES, SEND_FILES, TRANSCRIPT, closeScript, exchangeScript, followScript, historyScript, posix, presentScript, startScript, values, watchScript } from './remote-scripts.mjs';
 import { isWindows, resolveCommand } from './platform.mjs';
 import { projectKey } from './recent-projects.mjs';
 import { readJson, saveJson, sleep, within } from './util.mjs';
@@ -92,8 +92,10 @@ export const mirrorFile = (session, nativeId = session.nativeId) => path.join(se
 // value is checked before it becomes a tab or a path.
 const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const plain = (value, length) => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, length) : '';
+// Which devices have a chat as a tab: `at <chat> <device> <name>`.
+export const readDevices = text => text.split('\n').map(line => /^at (\S+) ([a-f0-9-]{36}) (.*)$/.exec(line.trim())).filter(found => found && CHAT_ID.test(found[1])).map(found => ({ chat: found[1], id: found[2], name: plain(found[3], 60) || 'another device' }));
 export function readChats(block) {
-  const chats = [], closed = [];
+  const chats = [], closed = [], devices = readDevices(block);
   for (const line of block.split('\n')) {
     const gone = /^closed (\S+)$/.exec(line.trim()), found = /^chat (\S+) (busy|idle) (\d{1,3})x(\d{1,3}) (\{.*\})$/.exec(line.trim());
     if (gone && CHAT_ID.test(gone[1])) closed.push(gone[1]);
@@ -101,7 +103,7 @@ export function readChats(block) {
     let info; try { info = JSON.parse(found[5]); } catch { continue; }
     const prefix = String(info.prefix || '');
     if (!CLIS.some(item => item.id === info.agent) || !/^mrmak\/[A-Za-z0-9][\w.-]{0,120}$/.test(info.dir) || /(^|[\\/])\.\.([\\/]|$)|^[\\/]|[\x00-\x1f:]/.test(prefix)) continue;
-    chats.push({ id: found[1], busy: found[2] === 'busy', cols: Number(found[3]), rows: Number(found[4]), agent: info.agent, dir: info.dir, prefix, name: plain(info.name, 100), project: plain(info.project, 80), group: plain(info.group, 60) || null, bypass: info.bypass === true, nativeId: /^[\w-]{8,100}$/.test(info.nativeId || '') ? info.nativeId : null, effort: plain(info.effort, 20) || undefined, model: /^[\w.:[\]-]{1,80}$/.test(info.model || '') ? info.model : undefined, createdAt: Number.isFinite(Date.parse(info.createdAt)) ? info.createdAt : new Date().toISOString() });
+    chats.push({ id: found[1], devices: devices.filter(item => item.chat === found[1]), busy: found[2] === 'busy', cols: Number(found[3]), rows: Number(found[4]), agent: info.agent, dir: info.dir, prefix, name: plain(info.name, 100), project: plain(info.project, 80), group: plain(info.group, 60) || null, bypass: info.bypass === true, nativeId: /^[\w-]{8,100}$/.test(info.nativeId || '') ? info.nativeId : null, effort: plain(info.effort, 20) || undefined, model: /^[\w.:[\]-]{1,80}$/.test(info.model || '') ? info.model : undefined, createdAt: Number.isFinite(Date.parse(info.createdAt)) ? info.createdAt : new Date().toISOString() });
   }
   return { chats, closed };
 }
@@ -109,8 +111,8 @@ export function readChats(block) {
 export class RemoteComputer {
   // `self` is set where Bruny runs on such a computer itself (always-on.mjs): its projects
   // are the clones there, and the same scripts run in its own shell instead of over SSH.
-  constructor({ sessions, settings, ssh, self = null, every = 3 }) {
-    Object.assign(this, { sessions, settings, ssh: ssh || sshCommand(), self, every });
+  constructor({ sessions, settings, ssh, self = null, every = 3, device = null }) {
+    Object.assign(this, { sessions, settings, ssh: ssh || sshCommand(), self, every, device });
     this.watchers = new Map(); this.seen = new Map(); this.adopting = new Set();
     this.queues = new Map(); this.mirrors = new Map(); this.roots = new Map(); this.children = new Set(); this.copying = new Map();
     this.projects = new Map(); this.changed = () => {}; this.reach = new Map(); this.checks = new Map();
@@ -234,6 +236,11 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
     return found;
   }
   // Claude was still running there when the project was last collected.
+  // The computer that stays on shows every chat, but only one that somebody opened on the
+  // phone counts as open there.
+  presence(session) { return this.self && !session.phone ? null : this.device; }
+  /** The phone has opened this chat on the computer it runs on. */
+  async present(session) { if (this.self && session.remote && this.device) await this.run(session.remote, presentScript(session.id, this.device), { timeout: 30_000 }); }
   running(session) { return !!session.remote && !!this.projects.get(this.key(session.remote))?.live?.includes(session.id); }
   // An agent in the middle of a turn in the local files.
   async busyHere(top) {
@@ -504,6 +511,12 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
       const session = this.sessions.items.get(chat.id);
       // The phone's view follows the terminal instead of changing it for everyone.
       if (this.self && session?.process && chat.cols >= 20 && chat.rows >= 5 && (session.cols !== chat.cols || session.rows !== chat.rows)) this.sessions.resize(chat.id, chat.cols, chat.rows);
+      // Closed on this device only. Where it still runs can change.
+      if (session && !session.open && session.stillOn) {
+        const names = chat.devices.filter(item => item.id !== this.device?.id).map(item => item.name);
+        if (names.length && names.join() !== session.stillOn.join()) { session.stillOn = names; this.sessions.changed(session); }
+        continue;
+      }
       if (session?.open || session?.endThere || session?.ending || session?.launching || session?.stopping || this.adopting.has(chat.id)) continue;
       if (session?.endedAt && Date.now() - session.endedAt < 10_000) { later = true; continue; }
       const top = session?.remote?.top || this.topOf(place, chat.dir);
@@ -516,6 +529,11 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
       if (!session?.open || !session.remote) continue;
       if (session.launching || session.process && Date.now() - session.startedAt < 10_000) { later = true; continue; }
       this.sessions.closedElsewhere(session);
+    }
+    // It has ended there. Started again, it is news for this device too.
+    for (const session of this.sessions.items.values()) if (session.stillOn && !session.open && session.remote && placeKey(session.remote) === placeKey(place) && !list.chats.some(chat => chat.id === session.id)) {
+      if (Date.now() - (session.endedAt || 0) < 10_000) { later = true; continue; }
+      session.stillOn = undefined; this.sessions.changed(session);
     }
     if (later) { clearTimeout(this.recheck); this.recheck = setTimeout(() => void this.follows(place), 5000); this.recheck.unref(); }
     this.changed(this.overview());
@@ -596,9 +614,13 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
     return session.ending;
   }
   async endNow(session) {
-    try { await this.run(session.remote, endScript(session.id), { timeout: 30_000 }); } catch { return; /* The next collection ends it. */ }
+    let kept;
+    try { kept = readDevices(await this.run(session.remote, closeScript(session.id, { device: this.device, everywhere: session.endThere === 'everywhere', polite: ['opencode', 'antigravity', 'claude'].includes(session.agent) }), { timeout: 30_000 })); } catch { return; /* The next collection ends it. */ }
     session.endedAt = Date.now();
-    if (session.endThere) { session.endThere = undefined; this.sessions.changed(session); }
+    // Another device still has it as a tab: it goes on there, and this one says so.
+    const stillOn = kept.length ? kept.map(item => item.name) : undefined;
+    if (session.endThere || session.stillOn || stillOn) { session.endThere = undefined; session.stillOn = stillOn; this.sessions.changed(session); }
+    if (stillOn) return;
     const entry = this.projects.get(this.key(session.remote));
     if (entry?.live) this.note(session.remote, { live: entry.live.filter(id => id !== session.id) });
     if (entry && !this.closed) await this.collectFrom(entry);
@@ -621,7 +643,7 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
       return agentArguments(agent, { ...choice, resumeId, initialPrompt: resuming ? undefined : initialPrompt }).map(posix).join(' ');
     };
     const known = agent === 'claude' ? existsSync(mirrorFile(session)) && statSync(mirrorFile(session)).size > 0 : agent === 'codex' && !!this.rollouts(session).length;
-    const script = startScript({ id: session.id, agent, command: CLIS.find(item => item.id === agent).command, label: labelOf(agent), nativeId, host: remote.host, dir: remote.dir, prefix: remote.prefix, message: this.message(remote.host, session.name, agent), cols: session.cols, rows: session.rows, known, args, rejoin, quiet: !!this.self,
+    const script = startScript({ id: session.id, agent, command: CLIS.find(item => item.id === agent).command, label: labelOf(agent), nativeId, host: remote.host, dir: remote.dir, prefix: remote.prefix, message: this.message(remote.host, session.name, agent), cols: session.cols, rows: session.rows, known, args, rejoin, quiet: !!this.self, device: this.presence(session),
       info: { name: session.name, project: remote.project || path.basename(remote.top), group: session.group || null, bypass: session.bypass, effort: session.effort, model: session.model, createdAt: session.createdAt } });
     if (this.self) return { file: '/bin/sh', args: ['-c', `export HOME=${posix(this.self.home)}; unset TMUX NODE_OPTIONS\n${script}`] };
     return { file: this.ssh.file, args: [...this.ssh.args, ...OPTIONS, '-e', 'none', '-tt', `${remote.user}@${remote.host}`, wrapped(script, this.system(remote))] };

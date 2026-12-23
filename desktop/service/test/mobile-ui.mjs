@@ -929,6 +929,17 @@ try {
   await phone.getByRole('button', { name: 'Back to chats', exact: true }).click();
   await phone.evaluate(id => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'open-chat', chat: id } })), ids[1]);
   await phone.getByRole('heading', { name: 'Research ideas', exact: true }).waitFor();
+  // Usage limits: one line above the chats, everything in Settings, and never the address.
+  const overview = service.mobile.accounts.overview;
+  service.mobile.accounts.overview = async () => [{ id: 'main', agent: 'claude', name: 'Private', main: true, state: 'ready', email: 'secret@example.test', limits: [{ label: '5 hours', used: 42, resetsAt: '2100-01-01T00:00:00Z' }, { label: 'Week', used: 93, resetsAt: null }] }, { id: 'work', agent: 'claude', name: 'Work', state: 'ready', email: 'secret@example.test', limits: [{ label: '5 hours', used: 7, resetsAt: null }] }];
+  await phone.getByRole('button', { name: 'Back to chats', exact: true }).click();
+  await phone.locator('.mobile-limits-strip').waitFor(); assert.match(await phone.locator('.mobile-limits-strip').innerText(), /Private[\s\S]*42%[\s\S]*93%[\s\S]*Work[\s\S]*7%/);
+  await phone.screenshot({ path: path.join(repo, 'limits-list.png') });
+  await phone.locator('.mobile-limits-strip').click(); await phone.getByRole('meter', { name: 'Week used' }).waitFor(); assert.equal(await phone.getByRole('meter', { name: 'Week used' }).getAttribute('aria-valuenow'), '93');
+  assert.equal((await phone.content()).includes('secret@example.test'), false); assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await phone.screenshot({ path: path.join(repo, 'limits-settings.png') });
+  await phone.getByRole('button', { name: 'Phone settings', exact: true }).click(); service.mobile.accounts.overview = overview;
+  await phone.getByRole('button', { name: /Research ideas/ }).click();
   // Close the selected desktop chat from the phone, then resume it from History.
   // Only the launch is stubbed; closing/persistence/selection use the real service.
   await phone.getByRole('button', { name: 'Back to chats', exact: true }).click();
@@ -943,6 +954,10 @@ try {
   await phone.getByRole('button', { name: 'Close chat', exact: true }).click();
   await phone.getByRole('heading', { name: 'Chats', exact: true }).waitFor();
   assert.equal(await phone.getByRole('button', { name: /Game animations/ }).count(), 0);
+  // It is closed on the phone only, and the phone says so.
+  await phone.locator('.mobile-left').getByText('still open on your PC').waitFor();
+  assert.equal(service.sessions.get(ids[0]).open, true); assert.equal(await desktop.locator(`[data-chat-tab="${ids[0]}"]`).count(), 1);
+  await phone.locator('.mobile-left').getByRole('button', { name: 'End everywhere' }).click();
   await desktop.locator(`[data-chat-tab="${ids[0]}"]`).waitFor({ state: 'detached' });
   const afterClose = await (await fetch(`${service.origin}/api/bootstrap`, { headers: { Authorization: `Bearer ${service.token}` } })).json();
   assert.equal(afterClose.selectedId, ids[1]);

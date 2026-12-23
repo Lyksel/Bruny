@@ -70,9 +70,10 @@ the terminal. Its default answer is **No, exit**; choose **Yes** with the arrow 
 
 On Linux and macOS the agent runs in `tmux` there. When this computer sleeps, shuts down or loses its
 connection, the turn continues, and the project is committed there after every turn.
-If the agent asks something, it waits for you. Closing a chat's tab ends it there, or at the
-next contact when that computer cannot be reached (History says so);
-closing the window or quitting Bruny does not. After a start the tabs are back.
+If the agent asks something, it waits for you. Closing the window or quitting Bruny does not
+end it. After a start, the chats that still run are tabs again. One that has ended meanwhile
+is not started again; it waits in History. Chats on this computer, or on one without `tmux`,
+end with Quit; those that were running come back.
 
 A Linux server only keeps programs of a user who is not signed in when that is allowed once:
 `loginctl enable-linger` there. Without it, chats can end with the last connection.
@@ -81,7 +82,14 @@ A Linux server only keeps programs of a user who is not signed in when that is a
 
 Every device that uses the computer shows the chats running there as tabs, within seconds
 and also after a restart, whichever device started them. Both see the same terminal.
-Closing the tab on one device ends the chat, and it moves to History on the others.
+
+Closing a tab closes it on that device only. The chat keeps running while another device has
+it as a tab, also one that is switched off at the moment. Bruny says where it is still open,
+and offers **End everywhere**; History shows both too. The last device that closes a chat ends
+it, so nothing keeps running unseen. A phone counts once the chat was opened on it. When the
+computer cannot be reached, closing happens there at the next contact. All devices need this
+version of Bruny; an older one still ends the chat for everyone.
+
 Settings > Computers names running chats in projects that this device does not have. This needs
 `tmux` there; chats on a Windows computer stay with the device that started them.
 

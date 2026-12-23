@@ -15,7 +15,7 @@ import { projectKey } from './recent-projects.mjs';
 import { rememberedChoice } from './chat-models.mjs';
 import { statusSettings } from './claude-status.mjs';
 import { accountEnvironment } from './accounts.mjs';
-import { CLOSED } from './remote-scripts.mjs';
+import { CLOSED, GONE } from './remote-scripts.mjs';
 import { ptyOptions, quietPty } from './platform.mjs';
 import { composerText, terminalPrompt } from './terminal-prompt.mjs';
 import { opencodeVersion, opencodeEnvironment, readOpencodeState, watchOpencode } from './opencode.mjs';
@@ -31,9 +31,12 @@ async function workingFolder(value) {
   return process.platform === 'win32' ? folder : realpath(folder).catch(() => folder);
 }
 const publicSession = session => {
-  const { id, name, agent, cwd, bypass, effort, model, status, createdAt, lastOutputAt, lastInputAt, exitCode, nativeId, attention, activity, unread, completionVersion, lastCompletedId, cols, rows, open, pinned, tabOrder, tabColor, group, updatedAt, preview, hasConversation, restoreError, handoffSnooze, account, remote, sync, connectionLost, endThere } = session;
-  return { id, name, agent, cwd, bypass, effort, model, status, createdAt, lastOutputAt, lastInputAt, exitCode, nativeId, attention, activity, unread, completionVersion, lastCompletedId, cols, rows, open, pinned, tabOrder, tabColor, group, updatedAt, preview, hasConversation, restoreError, handoffSnooze: handoffSnooze || null, account, remote, sync, connectionLost, endThere, contextUsage: session.contextUsage };
+  const { id, name, agent, cwd, bypass, effort, model, status, createdAt, lastOutputAt, lastInputAt, exitCode, nativeId, attention, activity, unread, completionVersion, lastCompletedId, cols, rows, open, pinned, tabOrder, tabColor, group, updatedAt, preview, hasConversation, restoreError, handoffSnooze, account, remote, sync, connectionLost, endThere, stillOn, closedOn, phone } = session;
+  return { id, name, agent, cwd, bypass, effort, model, status, createdAt, lastOutputAt, lastInputAt, exitCode, nativeId, attention, activity, unread, completionVersion, lastCompletedId, cols, rows, open, pinned, tabOrder, tabColor, group, updatedAt, preview, hasConversation, restoreError, handoffSnooze: handoffSnooze || null, account, remote, sync, connectionLost, endThere, stillOn, closedOn, phone, contextUsage: session.contextUsage };
 };
+
+/** A chat as the window (`desktop`) or a phone sees it: put away there, it is in History and says where it goes on. */
+export const surfaceView = (session, surface) => session.open && session.closedOn === surface ? { ...session, open: false, stillOn: [surface === 'phone' ? 'your PC' : 'your phone'] } : session;
 
 // Grouped tabs sit together at the position of their earliest open member; a tab
 // without a group keeps its own position. The frontend (chatOrder.ts) mirrors this.
@@ -110,10 +113,12 @@ export class Sessions extends EventEmitter {
   }
   active() { return this.list().filter(item => item.open); }
   async restore() {
-    // Open windows immediately; restore their terminals in the background.
+    // Open windows immediately; restore their terminals in the background. A tab stands for a
+    // chat that runs: one that had already ended, here or there, waits in History instead.
     for (const session of this.items.values()) {
       if (this.closed) return;
       if (!session.open) continue;
+      if (session.ran === false && !session.remote?.tmux) { this.closedElsewhere(session); continue; }
       try { await this.resume(session.id, undefined, { rejoin: true }); }
       catch (error) { session.restoreError = error.message; session.status = 'stopped'; this.changed(session); }
     }
@@ -267,7 +272,7 @@ export class Sessions extends EventEmitter {
         if (exitCode === 255 && session.open && !session.stopping) { session.connectionLost = true; session.restoreError = session.remote.tmux ? `The connection to ${session.remote.host} ended. The agent keeps working there; Bruny reconnects by itself.` : `The connection to ${session.remote.host} ended. Reconnect to continue this conversation.`; }
         const mirror = this.remote.mirrors.get(session.id);
         setTimeout(() => mirror?.end(), 2500).unref();
-        if (exitCode === CLOSED && session.open) { this.closedElsewhere(session); return; }
+        if ([CLOSED, GONE].includes(exitCode) && session.open) { this.closedElsewhere(session); return; }
         if (!session.connectionLost) this.emit('turn-ended', session);
       }
       this.changed(session);
@@ -754,11 +759,13 @@ export class Sessions extends EventEmitter {
     return file ? { file, offset: (await stat(file).catch(() => null))?.size || 0 } : null;
   }
   stop(id) { const session = this.get(id); this.requestStop(session); return { stopped: !!session.process }; }
-  requestStop(session) {
+  requestStop(session, { leave = false } = {}) {
     const proc = session.process;
     if (!proc) return;
     // Ending the connection alone would leave the agent running on the other computer.
     if (session.remote) proc.onExit(() => void this.remote.end(session));
+    // Its terminal is shared: only the connection of this device ends. The last one also ends the chat.
+    if (leave) { proc.kill(); return; }
     if (!['opencode', 'antigravity', 'claude'].includes(session.agent)) { proc.kill(); return; }
     // Let OpenCode flush and close its SQLite store before ConPTY is destroyed,
     // and let Claude leave its fullscreen renderer the way it expects: a killed
@@ -798,7 +805,7 @@ export class Sessions extends EventEmitter {
     const nativeWatch = await this.nativeBoundary(session, resumeId);
     if (session.process) return publicSession(session);
     if (!session.open && !session.group && this.autoGroup?.()) session.group = this.projectGroup(session.cwd);
-    session.open = true; session.endThere = undefined; session.updatedAt = new Date().toISOString();
+    session.open = true; session.endThere = undefined; session.stillOn = undefined; session.updatedAt = new Date().toISOString();
     if (session.launching) await session.launching;
     else {
       // A chat elsewhere first exchanges commits; a failed exchange is shown, not fatal.
@@ -820,15 +827,27 @@ export class Sessions extends EventEmitter {
     return session;
   }
   // Closed on another device: only the tab goes, there is nothing left to end.
+  // Whether it runs as far as this computer knows. What Quit itself ends counts as running.
+  runs(session) { return !!session.process || !!session.launching || !!session.connectionLost || session.status === 'starting'; }
+  // The phone and this computer's window share one service, so one of them can put a chat away
+  // while it goes on for the other.
+  closeOn(id, surface) { const session = this.get(id); session.closedOn = surface; if (surface === 'phone') session.phone = undefined; this.changed(session); return publicSession(session); }
+  openOn(id, surface) { const session = this.get(id); if (session.closedOn === surface) { session.closedOn = undefined; this.changed(session); } return publicSession(session); }
+  /** Someone has this chat open on a phone. */
+  onPhone(id) {
+    const session = this.get(id); if (session.phone || session.closedOn === 'phone' || !session.open) return;
+    session.phone = true; this.changed(session); void this.remote?.present(session).catch(() => {});
+  }
   closedElsewhere(session) {
-    session.open = false; session.endThere = undefined; session.connectionLost = undefined; session.restoreError = null; session.updatedAt = new Date().toISOString();
+    session.open = false; session.closedOn = undefined; session.phone = undefined; session.stillOn = undefined; session.endThere = undefined; session.connectionLost = undefined; session.restoreError = null; session.updatedAt = new Date().toISOString();
     session.process?.kill(); this.changed(session); this.emit('closed-elsewhere', session.id);
   }
   // Closing a tab puts the chat into History and ends its agent, on another computer too: at
   // once, or as soon as that computer can be reached. Nothing goes on there unseen.
-  async remove(id) {
+  async remove(id, { everywhere = false } = {}) {
     const session = this.get(id);
-    if (session.remote && (session.open || session.process || this.remote.running(session))) session.endThere = true;
+    if (session.remote && (session.open || session.process || session.stillOn || this.remote.running(session))) session.endThere = everywhere ? 'everywhere' : true;
+    session.closedOn = undefined; session.phone = undefined;
     // Capture an ID even if the user closes before background discovery runs.
     await this.recoverNative(session);
     session.open = false; session.updatedAt = new Date().toISOString();
@@ -837,7 +856,7 @@ export class Sessions extends EventEmitter {
       session.stopping = new Promise((resolve, reject) => {
         const timeout = setTimeout(() => { subscription.dispose(); reject(new Error('The terminal is still closing. Try reopening it in a moment.')); }, 8000);
         const subscription = proc.onExit(() => { clearTimeout(timeout); subscription.dispose(); resolve(); });
-        try { this.requestStop(session); } catch (error) { clearTimeout(timeout); subscription.dispose(); reject(error); }
+        try { this.requestStop(session, { leave: session.remote && session.remote.tmux !== false }); } catch (error) { clearTimeout(timeout); subscription.dispose(); reject(error); }
       }).finally(() => { session.stopping = null; });
     }
     // Its connection is already gone, but Claude may still be running there.
@@ -870,7 +889,7 @@ export class Sessions extends EventEmitter {
   async persist() {
     this.saveChain = this.saveChain.catch(() => {}).then(async () => {
       this.dirty = false;
-      const list = this.list().map(item => ({ ...item, projectGroup: this.items.get(item.id).projectGroup || undefined }));
+      const list = this.list().map(item => ({ ...item, projectGroup: this.items.get(item.id).projectGroup || undefined, ran: this.ran ? this.ran.has(item.id) : this.runs(this.items.get(item.id)) }));
       await saveJson(path.join(this.stateDir, 'sessions.json'), list);
       // A second durable copy, written after the main file, for recovery.
       const text = JSON.stringify(list);
@@ -896,6 +915,7 @@ export class Sessions extends EventEmitter {
     return this.saveChain;
   }
   async close() {
+    this.ran = new Set([...this.items.values()].filter(session => this.runs(session)).map(session => session.id));
     this.closed = true; clearInterval(this.timer);
     // Preserve the open-tab flags on app quit while giving OpenCode time to
     // close the database used by the next launch. A chat on the other computer

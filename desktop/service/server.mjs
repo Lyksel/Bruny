@@ -5,7 +5,8 @@ import { readFile, stat, realpath } from 'node:fs/promises';
 import { watch } from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
 import { parse as parseEnv } from 'dotenv';
-import { Sessions } from './sessions.mjs';
+import os from 'node:os';
+import { Sessions, surfaceView } from './sessions.mjs';
 import { AlwaysOn, clonedProjects } from './always-on.mjs';
 import { Coordinator, openChatArguments } from './coordinator.mjs';
 import { coordinatorAgents } from './coordinator-agents.mjs';
@@ -81,7 +82,11 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
     delete settings.remote;
     await saveJson(settingsPath, settings);
   }
-  const remote = sessions.remote = await new RemoteComputer({ sessions, settings: () => settings, self: hub, ...remoteOptions }).init();
+  // How other devices name this one where they share a chat. The computer that stays on stands for the phone.
+  const devicePath = path.join(stateDir, 'device.json'), knownDevice = await readJson(devicePath, null);
+  const device = { id: /^[a-f0-9-]{36}$/.test(knownDevice?.id || '') ? knownDevice.id : randomUUID(), name: hub ? 'your phone' : os.hostname() || 'another computer' };
+  if (device.id !== knownDevice?.id) await saveJson(devicePath, { id: device.id });
+  const remote = sessions.remote = await new RemoteComputer({ sessions, settings: () => settings, self: hub, device, ...remoteOptions }).init();
   sessions.on('turn-ended', session => remote.afterTurn(session));
   if (settings.groupTabsByProject === true) {
     await sessions.groupByProject(settings.projectOrder);
@@ -113,7 +118,9 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   });
   // On a computer that stays on for the phone, the projects are the clones there.
   const projectList = () => hub ? clonedProjects(hub.home, new Map([...remote.seen.values()].flatMap(item => item.chats).filter(chat => chat.project).map(chat => [chat.dir, chat.project]))) : recentProjects({ repo, sessions: sessions.list(), pinned: settings.pinnedProjects || [], homes: { claude: accounts.homes('claude'), codex: accounts.homes('codex') } });
-  let selectedId = sessions.active().some(item => item.id === settings.selectedId) ? settings.selectedId : sessions.active()[0]?.id || null;
+  // This computer's window and its phones share the chats, but each can put one away for itself.
+  const seenHere = item => surfaceView(item, 'desktop'), listed = () => sessions.list().map(seenHere), tabs = () => listed().filter(item => item.open);
+  let selectedId = tabs().some(item => item.id === settings.selectedId) ? settings.selectedId : tabs()[0]?.id || null;
   let workspaceRoute = settings.workspaceRoute || null;
   let settingsTimer;
   let settingsSave = Promise.resolve();
@@ -142,11 +149,15 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   const registry = async () => readJson(path.join(repo, 'workspace', 'workspace.json'), { entities: [] });
   const workspace = new Workspace(repo, () => broadcast('workspace-changed', {}));
   const cards = new CardDocuments(workspace);
-  const history = query => sessions.list().filter(item => !query || `${item.name} ${item.agent} ${item.cwd} ${item.preview || ''}`.normalize('NFC').toLowerCase().includes(query.normalize('NFC').toLowerCase())).sort((a, b) => Number(b.pinned) - Number(a.pinned) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
-  const deselect = id => { if (selectedId === id) { selectedId = sessions.active()[0]?.id || null; settings.selectedId = selectedId; scheduleSettings(); broadcast('selection', { selectedId }); } };
+  const history = query => listed().filter(item => !query || `${item.name} ${item.agent} ${item.cwd} ${item.preview || ''}`.normalize('NFC').toLowerCase().includes(query.normalize('NFC').toLowerCase())).sort((a, b) => Number(b.pinned) - Number(a.pinned) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  const deselect = id => { if (selectedId === id) { selectedId = tabs()[0]?.id || null; settings.selectedId = selectedId; scheduleSettings(); broadcast('selection', { selectedId }); } };
   sessions.on('closed-elsewhere', deselect);
-  const closeChat = async id => {
-    await sessions.remove(id); deselect(id);
+  // Closing puts a chat away on this device. It ends when no other device has it open.
+  const closeChat = async (id, { surface = 'desktop', everywhere = false } = {}) => {
+    const session = sessions.get(id);
+    const other = surface === 'phone' ? !hub && session.closedOn !== 'desktop' : session.closedOn !== 'phone' && !!session.phone && !!session.process && !!mobile?.paired();
+    if (!everywhere && other && session.open && session.closedOn !== surface) sessions.closeOn(id, surface); else await sessions.remove(id, { everywhere });
+    if (surface === 'desktop' || !seenHere(session).open) deselect(id);
     return { closed: true, savedInHistory: true };
   };
   // The app asks before it does one of these; `details` tells it what to show.
@@ -240,6 +251,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
     }
     // Without a choice a chat uses the account from Settings. Other computers have their own sign-in.
     const usual = settings.defaultAccounts?.[data.agent];
+    if (!target) await accounts.ready(data.agent, data.account ?? (accounts.find(data.agent, usual) ? usual : undefined));
     return sessions.create({ ...data, cwd, account: target ? undefined : data.account ?? (accounts.find(data.agent, usual) ? usual : undefined), remote: target, sync });
   };
   // How chats of a project start, when that was fixed in Settings. Everything else uses the
@@ -281,8 +293,8 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
     if (!entry) throw new Error('There is nothing to combine any more. Start the chat again.');
     return startChat({ agent: 'claude', cwd, name: `Combine work from ${entry.host}`.slice(0, 100), initialPrompt: entry.details.prompt, location: 'local', stale: true, allowParallel: true });
   };
-  const resumeChat = async (id, { nativeId, allowParallel, combine, stale, ask } = {}) => {
-    const session = sessions.get(id);
+  const resumeChat = async (id, { nativeId, allowParallel, combine, stale, ask } = {}, surface = 'desktop') => {
+    const session = sessions.get(id); sessions.openOn(id, surface);
     if (!session.process && session.agent !== 'shell') {
       if (allowParallel !== true) await refuseParallel(session.cwd, session.remote, id);
       const brought = await bringHere(session.cwd, { ask, combine, stale, except: session.remote });
@@ -300,7 +312,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   };
   const coordinator = await new Coordinator({
     repo, stateDir, orientation: () => library.orientation(), settings: () => settings,
-    context: () => ({ repo, localDate: localDay(), selectedId, workspaceRoute, chats: sessions.active(), recentNotices: notices.slice(-5), recentRequests: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-6).map(({ text, result, status }) => ({ text, result, status })) }),
+    context: () => ({ repo, localDate: localDay(), selectedId, workspaceRoute, chats: tabs(), recentNotices: notices.slice(-5), recentRequests: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-6).map(({ text, result, status }) => ({ text, result, status })) }),
     execute: async (name, args, operationId, requestText) => {
       const latestRequest = requestText || coordinator.operations.get(operationId)?.text || '';
       if (['reopen_chat', 'send_to_chat', 'attach_files'].includes(name)) {
@@ -309,7 +321,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         if (target.bypass && settings.defaultBypass !== true) throw new Error('This chat uses bypass permissions. Send the task directly, or enable bypass yourself in Settings before using Bruny to control it.');
       }
       switch (name) {
-        case 'list_chats': return sessions.active();
+        case 'list_chats': return tabs();
         case 'search_history': return history(args.query || '').slice(0, 70);
         case 'list_projects': { const query = String(args.query || '').toLowerCase(); return (await projectList()).filter(item => `${item.name} ${item.path}`.toLowerCase().includes(query)).slice(0, 40); }
         case 'reopen_chat': { const session = await resumeChat(args.id); focus(session.id); return session; }
@@ -354,7 +366,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
       }
     },
   }).init();
-  const quick = await new QuickActions({ stateDir, workspace, context: () => ({ chats: sessions.active(), route: workspaceRoute }), execute: (...args) => coordinator.execute(...args), completed: operation => broadcast('coordinator-result', { operation }) }).init();
+  const quick = await new QuickActions({ stateDir, workspace, context: () => ({ chats: tabs(), route: workspaceRoute }), execute: (...args) => coordinator.execute(...args), completed: operation => broadcast('coordinator-result', { operation }) }).init();
   const askMak = async data => {
     if (coordinator.operationPromises.has(data.id) || coordinator.operations.has(data.id)) return coordinator.ask(data);
     const images = await attachments.coordinatorImages(data.images);
@@ -364,7 +376,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   coordinator.on('state', state => broadcast('coordinator-state', { state }));
   coordinator.on('result', operation => broadcast('coordinator-result', { operation }));
   coordinator.on('error-detail', error => broadcast('service-error', { error }));
-  sessions.on('session', session => { broadcast('session', { session }); integrations.publish('session', { event: session.status, session }).catch(() => {}); });
+  sessions.on('session', session => { broadcast('session', { session: seenHere(session) }); integrations.publish('session', { event: session.status, session }).catch(() => {}); });
   sessions.on('screen-cleared', ({ id }) => broadcast('screen-cleared', { id }));
   sessions.on('service-error', error => broadcast('service-error', { error: publicError(error) }));
   sessions.on('output', output => {
@@ -436,7 +448,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         }
         if (method === 'GET' && url.pathname === '/api/bootstrap') {
           const keys = parseEnv(await readFile(path.join(repo, '.env'), 'utf8').catch(() => ''));
-          return json(response, 200, { repo, contentBase: `${files.origin}/view/${files.repoGrant}`, agents: refreshAgents(), accounts: accounts.list(), sessions: sessions.list(), settings, remote: remote.overview(), selectedId, notices, coordinator: coordinator.state, coordinatorAgent: coordinator.agent, voice: { configured: !!(keys.OPENAI_API_KEY || keys.OPENAI_KEY || process.env.OPENAI_API_KEY), owner: voiceOwner }, voiceHistory, operations: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-30) });
+          return json(response, 200, { repo, contentBase: `${files.origin}/view/${files.repoGrant}`, agents: refreshAgents(), accounts: accounts.list(), sessions: listed(), settings, remote: remote.overview(), selectedId, notices, coordinator: coordinator.state, coordinatorAgent: coordinator.agent, voice: { configured: !!(keys.OPENAI_API_KEY || keys.OPENAI_KEY || process.env.OPENAI_API_KEY), owner: voiceOwner }, voiceHistory, operations: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-30) });
         }
         if (method === 'GET' && url.pathname === '/api/workspace') return json(response, 200, await registry());
         if (method === 'POST' && url.pathname === '/api/workspace/cards') return json(response, 201, await cards.create(data));
@@ -479,6 +491,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           await saveSettings(); broadcast('settings', { settings }); return json(response, 200, settings.defaultAccounts);
         }
         if (method === 'POST' && url.pathname === '/api/accounts/sign-in') return json(response, 200, await accounts.signIn(data.agent, data.id));
+        if (method === 'POST' && url.pathname === '/api/accounts/sign-in/window') return json(response, 200, await accounts.openAgain(data.agent, data.id));
         if (method === 'DELETE' && url.pathname === '/api/accounts/sign-in') { await accounts.cancel(data.agent, data.id); return json(response, 200, { cancelled: true }); }
         if (method === 'POST' && url.pathname === '/api/accounts/code') { accounts.code(data.agent, data.id, data.code); return json(response, 200, { sent: true }); }
         if (method === 'GET' && url.pathname === '/api/voice-setup') return json(response, 200, await voiceSetup.status());
@@ -702,7 +715,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           if (method === 'POST' && action === 'reorder') return json(response, 200, await sessions.reorder(id, data.targetId, data.position));
           if (method === 'POST' && action === 'input') return json(response, 200, sessions.input(id, data.text, { coordinator: data.paste !== false, submit: data.submit !== false }));
           if (method === 'PATCH' && !action) return json(response, 200, typeof data.pinned === 'boolean' ? sessions.pin(id, data.pinned) : typeof data.unread === 'boolean' ? sessions.mark(id, data.unread) : 'handoffSnooze' in data ? sessions.snoozeHandoff(id, data.handoffSnooze) : 'tabColor' in data ? sessions.color(id, data.tabColor) : 'group' in data ? await sessions.assign(id, data.group) : sessions.rename(id, data.name));
-          if (method === 'DELETE' && !action) return json(response, 200, await closeChat(id));
+          if (method === 'DELETE' && !action) return json(response, 200, await closeChat(id, { everywhere: url.searchParams.has('everywhere') }));
         }
         if (method === 'POST' && url.pathname === '/api/window') {
           if (!['chats', 'workspace'].includes(data.window) || !['show', 'hide', 'minimize', 'pin', 'quit'].includes(data.action)) throw new Error('Unknown window action');
@@ -759,7 +772,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   });
   const origin = await listen(server);
   files.uiOrigin = origin;
-  mobile = await new MobileGateway({ ...mobileOptions, transcripts, readAloud, dictation, chooseDictation, projectList, here: hub?.host, agentList: async () => { if (!hub) return inventory(); const { agents } = await remote.status(remote.places()[0]); return inventory().map(item => ({ ...item, available: agents.includes(item.id) })); }, repo, uiDir, stateDir, sessions, attachments, closeChat, startChat, computersFor, accounts, combineWork, resumeChat: (id, given) => resumeChat(id, { ...given, ask: true }), attachmentPaths: async (session, paths) => session.remote ? remote.paths(session, paths) : paths, settings: () => settings, changed: state => broadcast('mobile-state', { mobile: state }) }).init();
+  mobile = await new MobileGateway({ ...mobileOptions, transcripts, readAloud, dictation, chooseDictation, projectList, here: hub?.host, agentList: async () => { if (!hub) return inventory(); const { agents } = await remote.status(remote.places()[0]); return inventory().map(item => ({ ...item, available: agents.includes(item.id) })); }, repo, uiDir, stateDir, sessions, attachments, closeChat, startChat, computersFor, accounts, combineWork, resumeChat: (id, given) => resumeChat(id, { ...given, ask: true }, 'phone'), attachmentPaths: async (session, paths) => session.remote ? remote.paths(session, paths) : paths, settings: () => settings, changed: state => broadcast('mobile-state', { mobile: state }) }).init();
   const wss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
   server.on('upgrade', (request, socket, head) => {
     const url = new URL(request.url, origin);
@@ -775,7 +788,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         if (!ws.authenticated) {
           if (message.type !== 'auth' || !equalSecret(message.token, token)) return ws.close(1008, 'Authentication failed');
           ws.authenticated = true; ws.clientId = message.clientId; ws.surface = message.surface; clients.add(ws); clearTimeout(authTimer);
-          send(ws, 'connected', { sessions: sessions.list(), selectedId, coordinator: coordinator.state }); return;
+          send(ws, 'connected', { sessions: listed(), selectedId, coordinator: coordinator.state }); return;
         }
         if (message.type === 'subscribe') {
           ws.sessionId = message.id;

@@ -65,7 +65,8 @@ export class MobilePush {
     // hand keeps its completion version, so it notifies nobody.
     const body = waiting && !was ? 'Waiting for you' : answers > known && session.unread ? 'Finished · your turn' : null;
     if (!body || !this.gateway.active) return;
-    if (this.muted().includes(session.id)) return;
+    // Put away on the phone, it stays quiet there.
+    if (this.muted().includes(session.id) || session.closedOn === 'phone') return;
     // Someone already has this chat open on a phone in front of them.
     if (this.gateway.watching(session.id)) return;
     this.notify(session, body).catch(error => console.error(`Phone notification failed: ${error.message}`));

@@ -123,6 +123,7 @@ function History({ close, choose, resume }: { close: () => void; choose: (id: st
   const counts = group ? groupCounts(state.sessions)[group] || { open: 0, history: 0 } : null
   const items = [...state.sessions].filter(item => (filter === 'all' || (filter === 'pinned' ? item.pinned : group ? item.group === group : item.agent === filter)) && (!project || projectKey(item.cwd) === project) && `${item.name} ${item.agent} ${item.cwd} ${item.group || ''} ${item.preview || ''}`.normalize('NFC').toLowerCase().includes(query.normalize('NFC').toLowerCase())).sort((a, b) => Number(b.pinned) - Number(a.pinned) || String(b.updatedAt).localeCompare(String(a.updatedAt)))
   const deleteGroup = (name: string) => api('/groups/delete', { name }).then(() => { setFilter('all'); setConfirmDelete(false) }).catch(reportError)
+  const endThere = (id: string) => api(`/sessions/${id}?everywhere=1`, {}, 'DELETE').catch(reportError)
   async function open(item: ChatSession) {
     if (opening) return
     setOpening(item.id)
@@ -135,10 +136,11 @@ function History({ close, choose, resume }: { close: () => void; choose: (id: st
     <div className="history-filters">{[['all', 'All'], ['pinned', 'Pinned'], ...state.agents.filter(item => item.id !== 'shell').map(item => [item.id, item.label]), ...groupNames(state.sessions).map(name => [`group:${name}`, name])].map(([value, label]) => <button key={value} className={filter === value ? 'selected' : ''} onClick={() => { setFilter(value); setConfirmDelete(false) }}>{label}</button>)}{projects.length > 1 && <select className={`history-project ${project ? 'selected' : ''}`} value={project} onChange={event => setProject(event.target.value)} aria-label="Filter by project"><option value="">All projects</option>{projects.map(item => <option key={item.key} value={item.key} title={item.folder}>{item.name}</option>)}</select>}</div>
     {group && counts && <div className="history-group-bar" role="group" aria-label={`${group} project`}><span>{group} · {counts.open} open · {counts.history} in History</span>{confirmDelete ? <><span>Remove the project name from {counts.open + counts.history === 1 ? 'this chat' : `all ${counts.open + counts.history} chats`}? They stay in place.</span><button className="danger" onClick={() => deleteGroup(group)}>Remove project</button><button onClick={() => setConfirmDelete(false)}>Cancel</button></> : <button onClick={() => setConfirmDelete(true)}>Remove project…</button>}</div>}
     <div className="history-list">{items.map(item => <article key={item.id} className="history-item">
-      <button className="history-open" onClick={() => open(item)} disabled={!!opening} title={`Open ${item.name} · ${chatActivityLabel(item)}`}><span className="history-agent" style={{ color: state.agents.find(agent => agent.id === item.agent)?.color }}><SessionLogo session={item} size={24} /></span><span><strong>{item.name}</strong><small>{item.group ? `${item.group} · ` : ''}{state.agents.find(agent => agent.id === item.agent)?.label} · {item.open ? 'Open' : item.endThere ? `Ends on ${placeName(item, state.settings.computers)} when it is reached` : new Date(item.updatedAt || item.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })} · {item.cwd.split(/[\\/]/).filter(Boolean).slice(-1)[0]}</small>{item.preview && <p>{item.preview}</p>}</span><Icon name={opening === item.id ? 'refresh' : 'arrow'} size={16} /></button>
+      <button className="history-open" onClick={() => open(item)} disabled={!!opening} title={`Open ${item.name} · ${chatActivityLabel(item)}`}><span className="history-agent" style={{ color: state.agents.find(agent => agent.id === item.agent)?.color }}><SessionLogo session={item} size={24} /></span><span><strong>{item.name}</strong><small>{item.group ? `${item.group} · ` : ''}{state.agents.find(agent => agent.id === item.agent)?.label} · {item.open ? 'Open' : item.endThere ? `Closes on ${placeName(item, state.settings.computers)} when it is reached` : item.stillOn ? `Still running, open on ${item.stillOn.join(', ')}` : new Date(item.updatedAt || item.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })} · {item.cwd.split(/[\\/]/).filter(Boolean).slice(-1)[0]}</small>{item.preview && <p>{item.preview}</p>}</span><Icon name={opening === item.id ? 'refresh' : 'arrow'} size={16} /></button>
+      {item.stillOn && <button className="desk-secondary history-end" aria-label={`End ${item.name} everywhere`} onClick={() => void endThere(item.id)}>End everywhere</button>}
       <button className={`desk-icon history-pin ${item.pinned ? 'active' : ''}`} aria-label={`${item.pinned ? 'Unpin' : 'Pin'} ${item.name}`} onClick={() => api(`/sessions/${item.id}`, { pinned: !item.pinned }, 'PATCH').catch(reportError)}><Icon name="pin" size={15} /></button>
     </article>)}{!items.length && <p className="desk-muted">{query ? 'No matching conversations.' : filter === 'pinned' ? 'Pin a conversation to keep it close at hand.' : 'Closed chats will be here when you need them.'}</p>}</div>
-    <footer>Close a tab to put it away. Its conversation stays here.</footer>
+    <footer>Closing a tab puts it away on this device. Its conversation stays here.</footer>
   </section>
 }
 
@@ -197,7 +199,10 @@ export default function Chats() {
   }, [inWorkspace])
   const filtered = active.filter(item => `${item.name} ${item.agent} ${item.cwd} ${item.group || ''}`.normalize('NFC').toLowerCase().includes(query.normalize('NFC').toLowerCase()))
   const choose = (id: string) => { selectChat(id); showSurface('chat'); setSwitcher(false); setHistory(false) }
-  const closeChat = (id: string) => api(`/sessions/${id}`, {}, 'DELETE').catch(reportError)
+  // A chat that another device still has open goes on there. Closing it here says so.
+  const [closedId, setClosedId] = useState(''), left = state.sessions.find(item => item.id === closedId && !item.open && item.stillOn)
+  const closeChat = (id: string) => { setClosedId(id); return api(`/sessions/${id}`, {}, 'DELETE').catch(reportError) }
+  const endEverywhere = (id: string) => api(`/sessions/${id}?everywhere=1`, {}, 'DELETE').then(() => setClosedId('')).catch(reportError)
   // Marked unread while it is open, a chat keeps the mark until it is opened again.
   const [held, setHeld] = useState<string | null>(null)
   if (held && held !== session?.id) setHeld(null)
@@ -242,7 +247,7 @@ export default function Chats() {
       if (modKey(event) && event.shiftKey && event.code === 'KeyP') { event.preventDefault(); showSurface('chat'); setSwitcher(value => !value) }
       if (event.key === 'Escape') { setSwitcher(false); openSettings(null); setNewChat(false); setHistory(false); setAsked(null); setPlacing(null); setQuitting(false) }
       if (modKey(event) && event.shiftKey && event.code === 'KeyH') { event.preventDefault(); showSurface('chat'); setHistory(value => !value) }
-      if (modKey(event) && event.shiftKey && event.code === 'KeyW' && session?.id) { event.preventDefault(); api(`/sessions/${session.id}`, {}, 'DELETE').catch(reportError) }
+      if (modKey(event) && event.shiftKey && event.code === 'KeyW' && session?.id) { event.preventDefault(); setClosedId(session.id); api(`/sessions/${session.id}`, {}, 'DELETE').catch(reportError) }
       const openChats = orderedChats(state.sessions)
       if (event.ctrlKey && event.code === 'Tab' && openChats.length) {
         event.preventDefault()
@@ -286,6 +291,7 @@ export default function Chats() {
     </header>
     <div className="chats-stage">
     <div className="chats-main" inert={inWorkspace}>
+    {left && <div className="chat-left" role="status"><span><strong>{left.name}</strong> is closed here and keeps running: still open on {left.stillOn!.join(', ')}.</span><button onClick={() => void endEverywhere(left.id)}>End everywhere</button><button className="desk-icon" aria-label="Dismiss" onClick={() => setClosedId('')}><Icon name="close" size={14} /></button></div>}
     {active.length > 0 && <div className="chat-tabs-row"><ChatTabs items={active} selectedId={session?.id} agents={state.agents} groups={groups} collapsed={collapsed} groupColors={groupColors} historyCounts={historyCounts} choose={choose} close={closeChat} mark={markChat} toggleGroup={toggleGroup} collapseOthers={collapseOthers} setGroupColor={setGroupColor} add={addChat} adding={adding} projectSettings={() => openSettings('projects')} /></div>}
     <div className="chat-body">
     {history && <History close={() => setHistory(false)} choose={choose} resume={id => resume(id)} />}
@@ -306,7 +312,7 @@ export default function Chats() {
     {newChat && <NewChat close={() => setNewChat(false)} openChat={choose} />}
     {quitting && <div className="desk-scrim" onClick={() => setQuitting(false)}><section className="desk-dialog quit-dialog" role="dialog" aria-modal="true" aria-label="Quit Bruny" onClick={event => event.stopPropagation()}>
       <div className="desk-dialog-heading"><h2>Quit Bruny?</h2></div>
-      <p>{localWork ? `${localWork === 1 ? '1 chat is' : `${localWork} chats are`} still working on this computer and will stop.` : 'Your open chats come back when you start Bruny again.'}{active.some(item => item.remote?.tmux) ? ` Chats on ${active.find(item => item.remote?.tmux)?.remote?.host} keep working.` : ''}</p>
+      <p>{localWork ? `${localWork === 1 ? '1 chat is' : `${localWork} chats are`} still working on this computer and will stop.` : 'Chats that are running now come back when you start Bruny again.'}{active.some(item => item.remote?.tmux) ? ` Chats on ${active.find(item => item.remote?.tmux)?.remote?.host} keep working.` : ''}</p>
       <div className="quit-actions"><button className="desk-secondary" autoFocus onClick={() => setQuitting(false)}>Cancel</button><button className="desk-primary" onClick={() => windowAction('chats', 'quit')}><Icon name="quit" size={16} />Quit</button></div>
     </section></div>}
     {placing && !asked && <div className="desk-scrim" onClick={() => setPlacing(null)}><section className="desk-dialog new-chat-dialog" role="dialog" aria-modal="true" aria-label={placingTitle} onClick={event => event.stopPropagation()}>

@@ -22,7 +22,7 @@ async function fixture(t) {
   sessions.list = () => [session]; sessions.input = (_id, value) => writes.push(value);
   sessions.read = async () => ({ screen: session.screen || '' }); sessions.keys = (_id, value) => writes.push(value);
   sessions.snapshot = async () => ({ session, sequence: 1, data: 'hello' });
-  sessions.seen = () => {};
+  sessions.seen = () => {}; sessions.onPhone = value => { if (value === id) session.phone = true; };
   const transport = { probe: async () => ({ installed: true, ready: true }), enable: async origin => ({ origin }), disable: async () => {} };
   const closed = [];
   const closeChat = async value => { assert.equal(value, id); closed.push(value); session.open = false; session.process = null; session.status = 'closed'; sessions.emit('session', session); return { closed: true, savedInHistory: true }; };
@@ -383,6 +383,7 @@ test('a phone starts chats only in a listed project folder', async t => {
   const projects = (await request('/projects', undefined, device.cookie)).data;
   assert.deepEqual(projects.map(item => item.path), [repo, project]);
   assert.equal((await request('/sessions', { agent: agent.id, name: 'Game chat', cwd: project }, device.cookie)).status, 201);
+  assert.equal(gateway.sessions.get(session.id).phone, true, 'it counts as open on the phone');
   assert.equal((await request('/sessions', { agent: agent.id, name: 'Default chat' }, device.cookie)).status, 201);
   const outside = await request('/sessions', { agent: agent.id, name: 'Elsewhere', cwd: os.tmpdir() }, device.cookie);
   assert.equal(outside.status, 400); assert.match(outside.data.error, /project from the list/);

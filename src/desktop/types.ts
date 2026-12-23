@@ -36,7 +36,9 @@ export interface ChatSession {
   sync?: { state: string; message?: string | null; at: string; details?: OverlapQuestion }
   connectionLost?: boolean
   /** Closed here while its computer could not be reached; it ends there at the next contact. */
-  endThere?: boolean
+  endThere?: boolean | 'everywhere'
+  /** Closed on this device, still running where other devices have it open; their names. */
+  stillOn?: string[]
   /** The account it uses; the usual one when absent. */
   account?: string
 }

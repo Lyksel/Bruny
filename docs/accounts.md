@@ -7,8 +7,8 @@ example a private one and one for work. You choose the account of every new chat
 
 1. Open **Settings > Accounts** and choose **Add a Claude Code account** or
    **Add a Codex account**. Give it a name.
-2. The provider's own sign-in page opens in a clean, private browser window with an
-   empty profile. It has no cookies, so no other account is signed in there. Bruny
+2. The provider's own sign-in page opens in a browser of its own: a clean, private window with
+   an empty profile, separate from your usual one. It has no cookies, so no other account is signed in there. Bruny
    deletes the profile when you close that window. Chrome, Edge, Brave, Chromium and
    Firefox work; without one of them, copy the link into a private window. Bruny
    says so when two entries turn out to be the same account.
@@ -19,9 +19,13 @@ With several accounts, New chat and the plus of a project ask **Which account?**
 on the phone too. A chat stays with its account, also when you continue it later.
 Its history, models, commands and MCP servers come from that account.
 
+Sign in from **Settings > Accounts**, not with `/login` in a chat: that is the CLI's own
+sign-in and opens your usual browser. Starting a chat with an account that is not signed in
+opens the clean window first. **Open the window again** helps when you closed it too early.
+
 ## Limits
 
-The page shows how much of each limit is used and when it resets. The numbers
+The page, and the phone above its chats and in its Settings, shows how much of each limit is used and when it resets. The numbers
 come from the agents themselves:
 
 - **Codex**, **Antigravity** and **Claude Code** answer whenever the page asks. No

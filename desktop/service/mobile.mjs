@@ -18,6 +18,7 @@ import { MobileReports } from './mobile-reports.mjs';
 import { MobileDictation } from './mobile-dictation.mjs';
 import { answerPrompt, readPrompt } from './terminal-prompt.mjs';
 import { MobilePush } from './mobile-push.mjs';
+import { surfaceView } from './sessions.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -72,7 +73,7 @@ export class MobileGateway {
       } catch { socket.destroy(); }
     });
     this.handlers = {
-      session: session => { if (session.agent !== 'shell') { this.broadcast({ type: 'session', session }); this.push.session(session); } },
+      session: session => { if (session.agent !== 'shell') { this.broadcast({ type: 'session', session: surfaceView(session, 'phone') }); this.push.session(session); } },
       output: output => { for (const ws of this.clients) if (ws.sessionId === output.id) { if (ws.bufferedAmount > 2 * 1024 * 1024) ws.close(1013, 'Reconnect'); else send(ws, { type: 'output', ...output }); } },
       'screen-cleared': value => this.broadcast({ type: 'screen-cleared', ...value }),
       'terminal-resized': value => this.broadcast({ type: 'terminal-resized', ...value }),
@@ -214,7 +215,10 @@ export class MobileGateway {
     if (session.agent === 'shell') fail('Mobile access supports agent chats.', 403);
     return session;
   }
-  list() { return this.sessions.list().filter(item => item.agent !== 'shell'); }
+  list() { return this.sessions.list().filter(item => item.agent !== 'shell').map(item => surfaceView(item, 'phone')); }
+  paired() { return this.active && this.state.devices.some(device => this.validDevice(device)); }
+  // A chat started or continued on a phone is open there.
+  async opened(work) { const session = await work; if (session?.id) this.sessions.onPhone(session.id); return session; }
   projects() { return this.projectList ? this.projectList() : recentProjects({ repo: this.repo, sessions: this.sessions.list(), pinned: this.settings().pinnedProjects || [] }); }
   broadcast(event) { for (const ws of this.clients) send(ws, event); }
   // A paired phone shows this chat on its screen now. The phone closes its socket
@@ -240,6 +244,7 @@ export class MobileGateway {
           if (event.id !== null && !uuid(event.id)) fail('This mobile action is not available.');
           if (event.id !== null) this.session(event.id);
           ws.viewing = event.id;
+          if (event.id !== null) this.sessions.onPhone(event.id);
         } else if (event.type === 'ping') send(ws, { type: 'pong' });
         else fail('This mobile action is not available.');
       } catch (error) { send(ws, { type: 'error', error: publicError(error) }); }
@@ -345,7 +350,7 @@ export class MobileGateway {
           return json(response, 201, { id, name: image.name });
         }
         // Names and limits only; the signed-in address stays on the computer.
-        if (method === 'GET' && route === '/mobile/api/accounts') return json(response, 200, { accounts: (await this.accounts?.overview() || []).map(({ id, agent, name, main, state, limits, measuredAt }) => ({ id, agent, name, main, state, limits, measuredAt })) });
+        if (method === 'GET' && route === '/mobile/api/accounts') return json(response, 200, { accounts: (await this.accounts?.overview({ fresh: url.searchParams.has('fresh') }) || []).map(({ id, agent, name, main, state, limits, measuredAt }) => ({ id, agent, name, main, state, limits, measuredAt })) });
         if (method === 'GET' && route === '/mobile/api/computers') {
           const asked = url.searchParams.get('path'), project = asked && (await this.projects()).find(item => projectKey(item.path) === projectKey(asked));
           return json(response, 200, await this.computersFor(project?.path || this.repo));
@@ -360,7 +365,7 @@ export class MobileGateway {
         if (method === 'POST' && route === '/mobile/api/sessions' && data.quick === true) {
           const chat = this.list().find(item => item.group && item.group === data.group && typeof data.cwd === 'string' && projectKey(item.cwd) === projectKey(data.cwd));
           if (!chat) fail('Choose a project from the list.');
-          return json(response, 201, await this.startChat({ ...answers(data), ...(typeof data.location === 'string' && { location: data.location }), ...(typeof data.account === 'string' && { account: data.account }), quick: true, cwd: chat.cwd, group: chat.group }));
+          return json(response, 201, await this.opened(this.startChat({ ...answers(data), ...(typeof data.location === 'string' && { location: data.location }), ...(typeof data.account === 'string' && { account: data.account }), quick: true, cwd: chat.cwd, group: chat.group })));
         }
         if (method === 'POST' && route === '/mobile/api/sessions') {
           // Which agents another computer has is checked there.
@@ -368,7 +373,7 @@ export class MobileGateway {
           // A phone can only choose a folder already used on this computer, never type a path.
           const project = data.cwd === undefined ? null : (await this.projects()).find(item => typeof data.cwd === 'string' && projectKey(item.path) === projectKey(data.cwd));
           if (data.cwd !== undefined && !project) fail('Choose a project from the list.');
-          return json(response, 201, await this.startChat({ ...answers(data), fill: true, agent: data.agent, name: data.name, cwd: project?.path || this.repo, ...(typeof data.location === 'string' && { location: data.location }), ...(typeof data.account === 'string' && { account: data.account }) }));
+          return json(response, 201, await this.opened(this.startChat({ ...answers(data), fill: true, agent: data.agent, name: data.name, cwd: project?.path || this.repo, ...(typeof data.location === 'string' && { location: data.location }), ...(typeof data.account === 'string' && { account: data.account }) })));
         }
         const match = /^\/mobile\/api\/sessions\/([a-f0-9-]{36})\/(messages|send|resume|close|key|prompt|read-aloud|mute)$/.exec(route);
         if (match) {
@@ -388,8 +393,8 @@ export class MobileGateway {
           }
           if (method === 'POST' && match[2] === 'mute') { const mutedChats = await this.push.mute(session.id, data.muted); this.broadcast({ type: 'muted', mutedChats }); return json(response, 200, { mutedChats }); }
           if (method === 'POST' && match[2] === 'send') return json(response, 200, await this.submit(device, session.id, data));
-          if (method === 'POST' && match[2] === 'resume') return json(response, 200, session.process ? this.list().find(item => item.id === session.id) : await this.resumeChat(session.id, answers(data)));
-          if (method === 'POST' && match[2] === 'close') return json(response, 200, await this.closeChat(session.id));
+          if (method === 'POST' && match[2] === 'resume') return json(response, 200, await this.opened(session.process && session.open && session.closedOn !== 'phone' ? this.list().find(item => item.id === session.id) : this.resumeChat(session.id, answers(data))));
+          if (method === 'POST' && match[2] === 'close') return json(response, 200, await this.closeChat(session.id, { surface: 'phone', everywhere: data.everywhere === true }));
           if (method === 'POST' && match[2] === 'key') {
             const keys = terminalKey(data.key);
             if (!keys) fail('Unknown terminal key.');

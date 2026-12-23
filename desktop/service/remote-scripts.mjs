@@ -171,8 +171,12 @@ done ) >/dev/null 2>&1 & fi
 // other computer and keeps working when the connection ends; without it, it ends too.
 // `info` tells the owner's other devices what this chat is. With `rejoin` nobody asked for
 // the chat just now: one that was closed on another device stays closed (exit CLOSED).
-export const CLOSED = 75;
-export const startScript = ({ id, agent, command, label, nativeId, host, dir, prefix, message, cols, rows, known, args, info = {}, rejoin, quiet }) => `${rejoin ? `[ ! -e "$HOME/mrmak/.run/${id}.closed" ] || exit ${CLOSED}
+// One that ended there is not started again by itself either (exit GONE).
+export const CLOSED = 75, GONE = 76;
+// Each device that has the chat as a tab leaves a mark with its name. The last one to close it ends it.
+const PRESENT = (id, device) => device ? `printf '%s\\n' ${posix(device.name)} > "$run/${id}.at.${device.id}"` : ':';
+export const presentScript = (id, device) => `run="$HOME/mrmak/.run"; [ ! -e "$run/${id}.json" ] || ${PRESENT(id, device)}`;
+export const startScript = ({ id, agent, command, label, nativeId, host, dir, prefix, message, cols, rows, known, args, info = {}, rejoin, quiet, device }) => `${rejoin ? `[ ! -e "$HOME/mrmak/.run/${id}.closed" ] || exit ${CLOSED}
 ` : ''}${FIND}find_cli ${command}
 if [ -z "$cli" ]; then echo ${posix(`${label} is not installed on ${host}.`)}; exit 127; fi
 mkdir -p "$HOME/mrmak/.run"; chmod 700 "$HOME/mrmak/.run"
@@ -183,12 +187,15 @@ ${write(`${id}.json`, JSON.stringify({ id, agent, nativeId, dir, prefix, ...info
 join() {
 ${quiet ? `  # Reads along: the size of the terminal belongs to the devices someone sits at.
   case "$(tmux -V)" in *' '[12].*|*' '3.[01]*) flags=;; *) flags='-f ignore-size';; esac
-` : ''}  tmux -u -S "$sock" attach-session ${quiet ? '$flags ' : ''}-t "=mrmak-${id}"
+` : ''}  ${PRESENT(id, device)}
+  tmux -u -S "$sock" attach-session ${quiet ? '$flags ' : ''}-t "=mrmak-${id}"
   if [ -e "$run/${id}.exit" ]; then exit "$(cat "$run/${id}.exit")"; fi
   # Still running: only this connection ended, which ssh itself reports as 255.
   ! tmux -S "$sock" has-session -t "=mrmak-${id}" 2>/dev/null; exit $(($? * 255))
 }
 if command -v tmux >/dev/null && tmux -S "$sock" has-session -t "=mrmak-${id}" 2>/dev/null; then join; fi
+${rejoin ? `if command -v tmux >/dev/null; then rm -f "$run/${id}.at."*; exit ${GONE}; fi
+` : ''}rm -f "$run/${id}.at."*
 old=$(cat "$run/${id}.pid" 2>/dev/null || :)
 if [ -n "$old" ] && { [ -r "/proc/$old/cmdline" ] && tr '\\0' ' ' < "/proc/$old/cmdline" 2>/dev/null || ps -p "$old" -o command= 2>/dev/null; } | grep -qF -e ${posix(nativeId || id)} -e ${posix(id)}; then
   pkill -TERM -P "$old" 2>/dev/null; kill "$old" 2>/dev/null; for step in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$old" 2>/dev/null || break; sleep 0.3; done
@@ -234,6 +241,7 @@ chats() {
     if [ -e "$run/$id.closed" ]; then echo "closed $id"; continue; fi
     size=$(printf '%s\\n' "$names" | sed -n "s/^mrmak-$id //p"); [ -n "$size" ] || continue
     if busy "$id"; then state=busy; else state=idle; fi; printf 'chat %s %s %s %s\\n' "$id" "$state" "$size" "$(head -n 1 "$f")"
+    for m in "$run/$id.at."*; do [ ! -f "$m" ] || printf 'at %s %s %s\\n' "$id" "\${m##*.at.}" "$(head -n 1 "$m")"; done
   done; echo .
 }`;
 export const watchScript = every => `${LIST_CHATS}
@@ -242,10 +250,23 @@ watcher=$!; trap 'kill "$watcher" 2>/dev/null' EXIT; trap 'exit 0' HUP INT TERM;
 // What a chat that was started elsewhere has said so far: its file's name, then the file.
 export const historyScript = (agent, id, nativeId) => `f=$(${agent === 'codex' ? ROLLOUT(id) : TRANSCRIPT(nativeId)}); [ -n "$f" ] || exit 0; basename "$f"; cat "$f"`;
 
-// Ends a closed chat that kept running, then commits what it left. The mark tells the other devices.
-export const endScript = id => `${FUNCTIONS}
-mkdir -p "$run"; : > "$run/${id}.closed"
-if command -v tmux >/dev/null; then tmux -S "$sock" kill-session -t "=mrmak-${id}" 2>/dev/null; fi
+// Closes a chat for one device. While another one still has it as a tab it keeps running, and
+// the answer names those. Otherwise, or with `everywhere`, it ends and commits what it left;
+// the mark `closed` tells the other devices.
+export const closeScript = (id, { device, everywhere, polite } = {}) => `${FUNCTIONS}
+mkdir -p "$run"; ${everywhere ? `rm -f "$run/${id}.at."*` : device ? `rm -f "$run/${id}.at.${device.id}"` : ':'}
+running() { command -v tmux >/dev/null && tmux -S "$sock" has-session -t "=mrmak-${id}" 2>/dev/null; }
+if running; then
+  kept=; for m in "$run/${id}.at."*; do [ ! -f "$m" ] || { kept=1; printf 'at %s %s %s\\n' ${id} "\${m##*.at.}" "$(head -n 1 "$m")"; }; done
+  [ -z "$kept" ] || exit 0
+fi
+: > "$run/${id}.closed"; rm -f "$run/${id}.at."*
+if running; then
+${polite ? `  # Its CLI ends the way it expects: Ctrl+C cancels, a second one exits.
+  tmux -S "$sock" send-keys -t "=mrmak-${id}:" C-c 2>/dev/null; sleep 0.5; tmux -S "$sock" send-keys -t "=mrmak-${id}:" C-c 2>/dev/null
+  for step in 1 2 3 4 5 6 7 8 9 10; do running || break; sleep 0.3; done
+` : ''}  tmux -S "$sock" kill-session -t "=mrmak-${id}" 2>/dev/null
+fi
 p=$(cat "$run/${id}.pid" 2>/dev/null || :)
 for step in 1 2 3 4 5 6 7 8 9 10; do [ -n "$p" ] && kill -0 "$p" 2>/dev/null || break; sleep 0.3; done
 [ -f "$run/helper.sh" ] && sh "$run/helper.sh" stop ${id} </dev/null

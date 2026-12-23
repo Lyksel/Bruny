@@ -249,6 +249,22 @@ export class Accounts {
     this.changed();
     return this.signInState(agent, id);
   }
+  // A chat with a further account that is not signed in would start the CLI's own sign-in, which
+  // opens the usual browser and takes the account that one remembers. So it is done here first.
+  async ready(agent, id) {
+    if (!KINDS[agent] || !id || id === MAIN || !this.find(agent, id)) return;
+    if (!['signed-out', 'expired'].includes((await this.check(agent, id)).state)) return;
+    this.states.delete(`${agent}:${id}`);
+    const { name } = this.find(agent, id);
+    await (this.signIns.get(`${agent}:${id}`)?.url ? this.openAgain(agent, id) : this.signIn(agent, id));
+    throw fail(`"${name}" is not signed in yet. A new browser window for it opens on your computer. Sign in there, then start the chat again. Settings > Accounts shows whether it worked.`, 409);
+  }
+  /** The person closed the window by mistake. */
+  async openAgain(agent, id) {
+    const job = this.signIns.get(`${agent}:${id}`); if (!job?.url) throw fail('The sign-in has already ended.', 409);
+    job.browser = await this.openPage(job.url).catch(() => null); this.changed();
+    return this.signInState(agent, id);
+  }
   // The page is opened once. Without a suitable browser Settings offers the address itself.
   async show(job, url) {
     if (job.url || job.ended) return;

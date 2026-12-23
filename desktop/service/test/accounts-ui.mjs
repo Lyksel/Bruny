@@ -50,7 +50,7 @@ try {
   const card = name => page.getByRole('article', { name });
   await card('Claude Code: Main account').getByText('Signed in · me@example.test · max').waitFor(); await card('Codex: Main account').getByText('Sign in again').first().waitFor();
   await page.getByRole('button', { name: 'Add a Claude Code account' }).click(); await page.getByLabel('Name').fill('Work'); await page.getByRole('button', { name: 'Add & sign in' }).click();
-  const work = card('Claude Code: Work'); await work.getByText('Finish signing in in the new Chrome window.').waitFor(); assert.deepEqual(opened, ['https://signin.example.test/authorize?state=1']); assert.equal(await work.getByRole('link').getAttribute('href'), 'https://signin.example.test/authorize?state=1'); await shot('sign-in');
+  const work = card('Claude Code: Work'); await work.getByText('Finish signing in in the new Chrome window.').waitFor(); assert.deepEqual(opened, ['https://signin.example.test/authorize?state=1']); assert.equal(await work.getByRole('link').count(), 0, 'nothing leads to the usual browser'); await work.getByRole('button', { name: 'Open the window again' }).click(); await expect.poll(() => opened.length).toBe(2); assert.equal(opened[1], opened[0]); await shot('sign-in');
   await work.getByLabel('Paste the code the page shows').fill('code-1234'); await work.getByRole('button', { name: 'Send' }).click(); await work.getByText('Signed in · work@example.test · max').waitFor();
   assert.equal((await readdir(main)).length, 1, 'the usual account is untouched');
   // Without a browser for a clean window the link is offered instead.

@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { Accounts, accountEnvironment, antigravityLimits, claudeLimits, claudeUsage, codexLimits } from '../accounts.mjs';
 import { isWindows } from '../platform.mjs';
-import { browserArguments, clearProfiles, openPrivately } from '../private-browser.mjs';
+import { browserArguments, clearProfiles, openPrivately, windowsRoots } from '../private-browser.mjs';
 import { createService } from '../server.mjs';
 
 const exists = file => stat(file).then(() => true, () => false);
@@ -106,6 +106,24 @@ test('a sign-in opens its page in a clean window, never in the usual browser', a
   await settle(() => !shown('codex', second.id).running, 'Codex is signed in');
 });
 
+test('a chat with an account that is not signed in opens the clean sign-in, not the CLI', async t => {
+  const { home, state, env, root } = await fixture(t), opened = [];
+  const accounts = await new Accounts({ stateDir: state, root, home, env: () => env, openPage: async url => { opened.push(url); return 'Chrome'; } }).init(); t.after(() => accounts.close());
+  const work = await accounts.add({ agent: 'claude', name: 'Work' });
+  await accounts.ready('claude', 'main'); await accounts.ready('claude'); await accounts.ready('claude', work.id); await accounts.ready('shell', work.id); assert.equal(opened.length, 0);
+  accounts.look = async () => ({ state: 'signed-out' }); accounts.states.clear();
+  await assert.rejects(accounts.ready('claude', work.id), { status: 409, message: /"Work" is not signed in yet/ }); await settle(() => opened.length === 1, 'the clean window opens');
+  // Trying again while it waits shows the same page again.
+  await settle(() => accounts.signInState('claude', work.id).browser, 'it is open'); await assert.rejects(accounts.ready('claude', work.id), /not signed in yet/); assert.deepEqual([opened.length, opened[1]], [2, opened[0]]);
+  await accounts.openAgain('claude', work.id); assert.equal(opened.length, 3);
+  await accounts.cancel('claude', work.id); await assert.rejects(accounts.openAgain('claude', work.id), /already ended/);
+});
+
+test('Windows browsers are found whatever the case of the variables', () => {
+  assert.deepEqual(windowsRoots({ PROGRAMFILES: 'D:\\Apps', 'PROGRAMFILES(X86)': 'D:\\Apps86', LocalAppData: 'D:\\Local' }), ['D:\\Apps', 'D:\\Apps86', 'D:\\Local', 'C:\\Program Files', 'C:\\Program Files (x86)']);
+  assert.deepEqual(windowsRoots({}), ['C:\\Program Files', 'C:\\Program Files (x86)']);
+});
+
 test('the clean window starts with an empty profile that is deleted afterwards', async t => {
   const { base } = await fixture(t), folder = path.join(base, 'profiles'), url = 'https://claude.example/a?b=c'; await mkdir(folder);
   const file = '/x/chrome', left = async () => (await readdir(folder)).length, runs = [], start = (_file, args) => { const child = new EventEmitter(); runs.push([args, child]); return child; };
@@ -125,6 +143,7 @@ test('a chat starts with the default, the project or the chosen account and keep
   const { base, root } = await fixture(t), repo = path.join(base, 'repo'), project = path.join(base, 'project'); await mkdir(path.join(repo, 'workspace'), { recursive: true }); await mkdir(project); await json(path.join(repo, 'workspace/workspace.json'), { entities: [] });
   const service = await createService({ repo, uiDir: repo, accountsRoot: root }); t.after(() => service.close());
   const call = async (route, data, method = data ? 'POST' : 'GET') => (await fetch(`${service.origin}/api${route}`, { method, headers: { Authorization: `Bearer ${service.token}`, 'Content-Type': 'application/json' }, body: data && JSON.stringify(data) })).json();
+  service.sessions.accounts.look = async () => ({ state: 'ready' });
   const launched = []; service.sessions.launch = async session => { launched.push([session.account, session.home]); session.status = 'stopped'; };
   const work = await call('/accounts', { agent: 'claude', name: 'Work' }), home = await call('/accounts', { agent: 'claude', name: 'Home' });
   const start = data => call('/sessions', { agent: 'claude', cwd: project, bypass: false, ...data });

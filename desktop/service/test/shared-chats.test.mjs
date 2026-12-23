@@ -49,8 +49,9 @@ async function fixture() {
 
 test('what another computer lists is checked before it becomes a tab', () => {
   const id = '11111111-2222-4333-8444-555555555555', chat = (info, state = 'busy') => `chat ${id} ${state} 120x40 ${JSON.stringify({ agent: 'claude', dir: 'mrmak/game-1a2b3c4d', name: 'Boss fight', ...info })}`;
-  const { chats, closed } = readChats(`${chat({ name: 'Boss\u0007 fight', bypass: 'yes' })}\nclosed ${id}\nclosed ../x\nnoise`);
+  const { chats, closed } = readChats(`${chat({ name: 'Boss\u0007 fight', bypass: 'yes' })}\nat ${id} 99999999-2222-4333-8444-555555555555 Lap\u0007top\nat ${id} ../x y\nclosed ${id}\nclosed ../x\nnoise`);
   assert.deepEqual([chats.length, chats[0].name, chats[0].busy, chats[0].bypass, closed], [1, 'Boss  fight', true, false, [id]]);
+  assert.deepEqual(chats[0].devices.map(item => item.name), ['Lap top']);
   for (const bad of [{ agent: 'shell' }, { agent: 'x' }, { dir: '../etc' }, { dir: 'mrmak/../x' }, { dir: 'mrmak/a/b' }, { prefix: '../x' }, { prefix: '/etc' }, { prefix: 'C:x' }]) assert.equal(readChats(chat(bad)).chats.length, 0, JSON.stringify(bad));
   assert.equal(readChats(chat({ nativeId: 'a; rm -rf /', model: '$(id)' })).chats[0].nativeId, null);
 });
@@ -69,9 +70,10 @@ test('the packed program unpacks with tar', { skip: process.platform === 'win32'
   } finally { await rm(folder, { recursive: true }); }
 });
 
-test('a chat is a tab on every device, survives a restart and closes everywhere', options, async () => {
+test('a chat is a tab on every device, survives a restart and closes on one device only', options, async () => {
   const app = await fixture();
   try {
+    const marks = async id => (await readdir(path.join(app.home, 'mrmak/.run'))).filter(name => name.startsWith(`${id}.at.`));
     const laptop = await app.device('laptop'), tower = await app.device('tower');
     const first = await laptop.request('/sessions', { agent: 'claude', cwd: app.project, location: laptop.place, name: 'Boss fight' }); assert.equal(first.http, 201, first.error);
     await laptop.screen(first.id, 'READY new'); laptop.service.sessions.input(first.id, 'write boss.txt big\r'); await laptop.screen(first.id, 'DONE boss.txt');
@@ -94,16 +96,29 @@ test('a chat is a tab on every device, survives a restart and closes everywhere'
     // Quitting ends nothing, and the tabs are back after a start.
     await laptop.quit(); assert.ok(app.alive(first.id) && app.alive(second.id));
     await laptop.start(); await until(() => laptop.tab(first.id)?.status === 'running' && laptop.tab(second.id)?.status === 'running', 'both tabs are back'); assert.equal(await (async () => { await laptop.screen(first.id, 'DONE boss.txt'); return true; })(), true);
-    // A closed tab ends the chat, and it goes into History on the other device.
+    const saved = (device, id) => device.service.sessions.list().find(item => item.id === id), pause = () => new Promise(resolve => setTimeout(resolve, 2500));
+    // Closing on one device closes it there only: it goes on where it is still open, and says so.
+    hub.service.sessions.onPhone(second.id); await until(async () => (await marks(second.id)).length === 2, 'both devices have it open');
     await laptop.request(`/sessions/${second.id}`, undefined, 'DELETE');
-    await until(() => !app.alive(second.id), 'the closed chat ends there'); await until(() => !hub.tab(second.id), 'and its tab closes on the other device');
-    assert.ok(hub.service.sessions.items.has(second.id));
-    // The same the other way round, while the laptop is off.
-    await laptop.quit(); await hub.request(`/sessions/${first.id}`, undefined, 'DELETE'); await until(() => !app.alive(first.id), 'the chat ends');
-    await laptop.start(); await until(() => laptop.service.sessions.items.get(first.id)?.open === false, 'a chat closed elsewhere does not start again');
-    await new Promise(resolve => setTimeout(resolve, 2500)); assert.equal(app.alive(first.id), false);
-    // Opening it from History starts it again, for everyone.
+    await until(() => saved(laptop, second.id).stillOn, 'the laptop says where it goes on'); assert.deepEqual(saved(laptop, second.id).stillOn, ['your phone']);
+    await pause(); assert.ok(app.alive(second.id) && hub.tab(second.id)?.status === 'running' && !laptop.tab(second.id));
+    // Opened again it is the same running chat; the last device that closes it ends it.
+    assert.equal((await laptop.request(`/sessions/${second.id}/resume`, {})).http, 200); await laptop.screen(second.id, 'DONE phone.txt'); assert.equal(saved(laptop, second.id).stillOn, undefined);
+    await laptop.request(`/sessions/${second.id}`, undefined, 'DELETE'); await until(() => saved(laptop, second.id).stillOn, 'closed on the laptop again');
+    await hub.request(`/sessions/${second.id}`, undefined, 'DELETE'); await until(() => !app.alive(second.id), 'the last one ends it'); await until(() => !saved(laptop, second.id).stillOn, 'and the laptop knows', 20_000);
+    assert.deepEqual(await marks(second.id), []);
+    // Nobody opened this one on the phone, so closing it on the laptop ends it.
+    await laptop.request(`/sessions/${first.id}`, undefined, 'DELETE'); await until(() => !app.alive(first.id), 'the chat ends'); await until(() => !hub.tab(first.id), 'and leaves the phone');
+    // Opening it from History starts it again, for everyone. A laptop that is off keeps its tab.
     const again = await laptop.request(`/sessions/${first.id}/resume`, {}); assert.equal(again.http, 200, again.error); await laptop.screen(first.id, 'READY resumed'); await until(() => hub.tab(first.id), 'it is a tab there again');
+    hub.service.sessions.onPhone(first.id); await until(async () => (await marks(first.id)).length === 2, 'the phone has it open'); await laptop.quit();
+    await hub.request(`/sessions/${first.id}`, undefined, 'DELETE'); await until(() => saved(hub, first.id).stillOn, 'the phone says where it goes on'); assert.ok(app.alive(first.id));
+    await laptop.start(); await until(() => laptop.tab(first.id)?.status === 'running', 'the laptop has it again');
+    await hub.request(`/sessions/${first.id}?everywhere=1`, undefined, 'DELETE'); await until(() => !app.alive(first.id), 'ended everywhere'); await until(() => !laptop.tab(first.id), 'the laptop closes it', 20_000);
+    // What ended while the laptop was off is not started again: it waits in History.
+    await laptop.request(`/sessions/${first.id}/resume`, {}); await laptop.screen(first.id, 'READY resumed'); await laptop.quit();
+    execFileSync('tmux', ['-S', path.join(app.home, 'mrmak/.run/tmux'), 'kill-session', '-t', `=mrmak-${first.id}`]);
+    await laptop.start(); await until(() => saved(laptop, first.id)?.open === false, 'an ended chat does not come back'); await pause(); assert.equal(app.alive(first.id), false);
     assert.deepEqual((await readdir(path.join(app.home, 'mrmak/.run'))).filter(name => name === `${first.id}.closed`), []);
   } finally { await app.close(); }
 });

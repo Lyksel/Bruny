@@ -220,3 +220,5 @@ html[data-workspace-theme] .home .entity-card:hover{border-color:var(--cat,var(-
 .account-add label{display:block;margin-top:10px}.account-terms{margin-top:22px}
 .voice-setup{margin:4px 0 22px}.voice-setup .limit-bar{margin-top:11px}
 @media (max-width:560px){.account-limits{grid-template-columns:1fr auto}.account-limits .limit-bar{grid-row:2;grid-column:1/-1}.account-limits>div small{grid-row:3;grid-column:1/-1}}
+.chat-left{display:flex;align-items:center;gap:10px;flex-shrink:0;padding:7px 14px;background:var(--surface-1);color:var(--text-dim);font-size:12.5px}.chat-left span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chat-left strong{color:var(--text)}.chat-left button:not(.desk-icon){flex-shrink:0;border:0;background:none;color:var(--pink);font:inherit;font-weight:600;cursor:pointer}
+.history-end{margin:-6px 0 12px 45px;font-size:12px}
