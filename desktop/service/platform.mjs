@@ -85,6 +85,14 @@ export function ptyOptions({ cwd, env, cols, rows }) {
   return options;
 }
 
+// node-pty throws a terminal's connection error (for example ECONNRESET while Windows
+// closes a console) unless somebody listens for it. Its own listener already ends the
+// terminal, so one broken terminal must not take the service down with it.
+export function quietPty(proc) {
+  proc.on?.('error', () => {});
+  return proc;
+}
+
 export function processSpawnOptions() {
   return isWindows ? { windowsHide: true } : {};
 }

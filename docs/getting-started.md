@@ -6,7 +6,7 @@ keep using the same agents outside the app.
 
 **Required before setup: Codex CLI, Claude Code CLI or OpenCode, installed and
 configured with your own account.** Use at least one to guide the setup below.
-The optional voice coordinator requires Codex specifically; Kimi is another
+The optional voice coordinator requires Codex, Claude Code or Antigravity; Kimi is another
 available terminal integration.
 
 If an agent does not appear in New chat, open **Settings > What is missing**. An
@@ -99,8 +99,9 @@ The Help button opens a quick guide without creating a new chat.
 ## Optional voice
 
 Copy `.env.example` to `.env` and add your own `OPENAI_API_KEY` to enable the
-OpenAI Live connection. Never commit that file. Sign in to Codex for the
-coordinator. Its model follows your account configuration; an optional
+OpenAI Live connection. Never commit that file. Sign in to Codex,
+Claude Code or Antigravity for the coordinator and choose it under **Settings >
+Speech**. Its model follows that agent's configuration; for Codex an optional
 `MRMAK_COORDINATOR_MODEL` overrides it. Model access depends on your account.
 
 Voice requests can focus a chat, inspect a report, update a card or hand a larger

@@ -57,12 +57,13 @@ export class ApiError extends Error {
   constructor(message: string, details?: OpenQuestion) { super(message); this.details = details }
 }
 export async function api<T>(path: string, data?: unknown, method?: string, options: { keepalive?: boolean } = {}): Promise<T> {
+  // The browser only says "Failed to fetch" when the service itself does not answer.
   const response = await fetch(`/api${path}`, {
     ...options,
     method: method || (data === undefined ? 'GET' : 'POST'),
     headers: { Authorization: `Bearer ${token}`, ...(data === undefined ? {} : { 'Content-Type': 'application/json' }) },
     body: data === undefined ? undefined : JSON.stringify(data),
-  })
+  }).catch(() => { throw new Error('Bruny does not answer on this computer. If this stays, quit Bruny and start it again. Chats on your other computers keep running.') })
   const value = await response.json()
   if (!response.ok) throw new ApiError(value.error || `Request failed (${response.status})`, value.details)
   return value as T

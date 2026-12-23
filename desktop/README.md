@@ -30,8 +30,9 @@ follow their launch options and native account settings. Permission bypass is
 off by default. Do not expose the local service as a public web server.
 
 The optional voice frontend uses OpenAI Live. Routine actions call local tools;
-the Codex app-server coordinator handles broader orchestration with the user's
-configured model. Larger execution tasks go to visible worker terminals. The
+the coordinator handles broader orchestration through the agent chosen in Settings:
+Codex' app-server, or Claude Code or Antigravity as one lasting process whose only
+tools are Bruny's own, served on this computer with a secret token. Larger execution tasks go to visible worker terminals. The
 provider's native conversation ID is recorded when available for later resume.
 Codex discovery checks both local and UTC date folders, keeps waiting through
 delayed first prompts, and reads bounded metadata records larger than one small

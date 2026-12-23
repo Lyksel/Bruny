@@ -7,6 +7,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { parse as parseEnv } from 'dotenv';
 import { Sessions } from './sessions.mjs';
 import { Coordinator, openChatArguments } from './coordinator.mjs';
+import { coordinatorAgents } from './coordinator-agents.mjs';
 import { Files, serveFile } from './files.mjs';
 import { copyFiles, importFile, dragFiles, moveFile, recyclePath, MAX_FILE_BYTES } from './file-transfers.mjs';
 import { AGENTS, childEnvironment, inventory } from './agents.mjs';
@@ -322,7 +323,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         case 'read_context': return knowledge.read(args.path, args.offset);
         case 'list_skills': return knowledge.skills(args.query || '');
         case 'list_mcp': return mcp.list();
-        case 'get_app_settings': return { voice: settings.voiceName, style: settings.voiceStyle, model: coordinator.model || 'Codex default', effort: settings.coordinatorEffort, billing: 'Codex subscription for the coordinator; OpenAI API for voice' };
+        case 'get_app_settings': return { voice: settings.voiceName, style: settings.voiceStyle, agent: coordinator.label, model: coordinator.agent === 'codex' && coordinator.model || `${coordinator.label} default`, effort: settings.coordinatorEffort, billing: `${coordinator.label} sign-in for the coordinator; OpenAI API for voice` };
         case 'update_voice': {
           if (typeof args.style === 'string' && args.style.trim()) settings.voiceStyle = args.style.trim().slice(0, 1800);
           if (['cedar', 'marin'].includes(args.voice)) settings.voiceName = args.voice;
@@ -407,7 +408,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         if (method === 'POST' && url.pathname === '/api/mobile/revoke') return json(response, 200, await mobile.revoke(data.id));
         if (method === 'GET' && url.pathname === '/api/bootstrap') {
           const keys = parseEnv(await readFile(path.join(repo, '.env'), 'utf8').catch(() => ''));
-          return json(response, 200, { repo, contentBase: `${files.origin}/view/${files.repoGrant}`, agents: refreshAgents(), accounts: accounts.list(), sessions: sessions.list(), settings, remote: remote.overview(), selectedId, notices, coordinator: coordinator.state, voice: { configured: !!(keys.OPENAI_API_KEY || keys.OPENAI_KEY || process.env.OPENAI_API_KEY), owner: voiceOwner }, voiceHistory, operations: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-30) });
+          return json(response, 200, { repo, contentBase: `${files.origin}/view/${files.repoGrant}`, agents: refreshAgents(), accounts: accounts.list(), sessions: sessions.list(), settings, remote: remote.overview(), selectedId, notices, coordinator: coordinator.state, coordinatorAgent: coordinator.agent, voice: { configured: !!(keys.OPENAI_API_KEY || keys.OPENAI_KEY || process.env.OPENAI_API_KEY), owner: voiceOwner }, voiceHistory, operations: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-30) });
         }
         if (method === 'GET' && url.pathname === '/api/workspace') return json(response, 200, await registry());
         if (method === 'POST' && url.pathname === '/api/workspace/cards') return json(response, 201, await cards.create(data));
@@ -449,7 +450,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           settings.defaultAccounts = { ...settings.defaultAccounts, [data.agent]: data.id };
           await saveSettings(); broadcast('settings', { settings }); return json(response, 200, settings.defaultAccounts);
         }
-        if (method === 'POST' && url.pathname === '/api/accounts/sign-in') return json(response, 200, accounts.signIn(data.agent, data.id));
+        if (method === 'POST' && url.pathname === '/api/accounts/sign-in') return json(response, 200, await accounts.signIn(data.agent, data.id));
         if (method === 'DELETE' && url.pathname === '/api/accounts/sign-in') { await accounts.cancel(data.agent, data.id); return json(response, 200, { cancelled: true }); }
         if (method === 'POST' && url.pathname === '/api/accounts/code') { accounts.code(data.agent, data.id, data.code); return json(response, 200, { sent: true }); }
         if (method === 'GET' && url.pathname === '/api/voice-setup') return json(response, 200, await voiceSetup.status());
@@ -539,6 +540,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           if (isThemePreference(data.workspaceTheme)) settings.workspaceTheme = data.workspaceTheme;
           if (isThemePreference(data.chatTheme)) settings.chatTheme = data.chatTheme;
           if (['medium', 'high'].includes(data.coordinatorEffort)) settings.coordinatorEffort = data.coordinatorEffort;
+          if (coordinatorAgents.includes(data.coordinatorAgent)) settings.coordinatorAgent = data.coordinatorAgent;
           if (['cedar', 'marin'].includes(data.voiceName)) settings.voiceName = data.voiceName;
           if (data.groupColors && typeof data.groupColors === 'object' && !Array.isArray(data.groupColors)) settings.groupColors = Object.fromEntries(Object.entries(data.groupColors).filter(([name, value]) => name.length <= 60 && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)).slice(0, 200).map(([name, value]) => [name, value.toLowerCase()]));
           if (Array.isArray(data.collapsedGroups)) settings.collapsedGroups = [...new Set(data.collapsedGroups.filter(item => typeof item === 'string' && item.length <= 60))].slice(0, 200);
@@ -679,7 +681,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           native({ type: 'reveal', path: file }); return json(response, 200, { requested: true });
         }
         if (method === 'POST' && url.pathname === '/api/coordinator') return json(response, 200, await askMak(data));
-        if (method === 'POST' && url.pathname === '/api/coordinator/prepare') { await coordinator.start(); return json(response, 200, { ready: true, model: coordinator.model }); }
+        if (method === 'POST' && url.pathname === '/api/coordinator/prepare') { await coordinator.start(); return json(response, 200, { ready: true, agent: coordinator.agent, model: coordinator.model }); }
         if (method === 'POST' && url.pathname === '/api/live/transcript') {
           if (typeof data.id !== 'string' || data.id.length > 200 || !Array.isArray(data.captions)) throw new Error('A voice session and captions are required.');
           const captions = data.captions.slice(-50).filter(item => ['user', 'assistant'].includes(item.role) && typeof item.text === 'string').map(item => ({ role: item.role, text: item.text.slice(0, 1000), start: Number(item.start) || 0, end: Number(item.end) || 0 }));
@@ -760,13 +762,14 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   });
   let watcher;
   try { watcher = watch(path.join(repo, 'workspace', 'workspace.json'), () => broadcast('workspace-changed', {})); watcher.on('error', () => {}); } catch { /* Registry may be created after first setup. */ }
+  const reportFault = error => broadcast('service-error', { error: `Something in Bruny failed. Your chats keep running. ${publicError(error)}` });
   remote.changed = value => broadcast('remote', { remote: value });
   if (restoreSessions) remote.watch();
   const restoreTimer = restoreSessions ? setTimeout(() => sessions.restore().catch(error => sessions.emit('service-error', error)), 100) : null;
   return {
     origin, contentOrigin: files.origin, token, sessions, remote, coordinator, quick, workspace, cards, files, projects, knowledge, integrations, mobile, accounts, voiceSetup,
     urls: { workspace: `${origin}/?desktop=1&surface=workspace&token=${token}`, chats: `${origin}/?desktop=1&surface=chats&token=${token}` },
-      nativeMessage: event => nativeSettings.receive(event),
+      nativeMessage: event => nativeSettings.receive(event), reportFault,
       async close() {
         if (closing) return; closing = true; mcp.close(); nativeSettings.close(); await files.writes.catch(() => {});
       watcher?.close(); clearTimeout(restoreTimer); coordinator.close(); clearTimeout(settingsTimer); await saveSettings(); await transcriptSave; await quick.saves; await workspace.writes;

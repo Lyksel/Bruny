@@ -9,7 +9,7 @@ export interface AccountLimit { label: string; used: number; resetsAt: string | 
 export interface AccountInfo {
   id: string; agent: AgentId; name: string; main: boolean
   state?: 'ready' | 'signed-out' | 'expired' | 'missing' | 'unknown'; email?: string | null; plan?: string | null
-  limits?: AccountLimit[]; measuredAt?: string; signIn?: { running: boolean; url?: string | null }
+  limits?: AccountLimit[]; measuredAt?: string; /** `browser` names the clean window its page opened in; null when there is none. */ signIn?: { running: boolean; url?: string | null; browser?: string | null; code?: boolean }
   /** The CLI keeps only this one. */ single?: boolean
 }
 export interface VoiceSetupInfo { items: { id: string; label: string; size: number; state: 'ready' | 'missing' | 'running' | 'failed'; step?: string; percent?: number | null; error?: string }[] }
@@ -35,6 +35,8 @@ export interface ChatSession {
   remote?: { host: string; user: string; root?: string; tmux?: boolean }
   sync?: { state: string; message?: string | null; at: string; details?: OverlapQuestion }
   connectionLost?: boolean
+  /** Closed here while its computer could not be reached; it ends there at the next contact. */
+  endThere?: boolean
   /** The account it uses; the usual one when absent. */
   account?: string
 }
@@ -68,7 +70,7 @@ export interface RecentProject { path: string; name: string; sources: ('workspac
 export interface Handoff { status: 'summarizing' | 'opening' | 'done' | 'failed'; error?: string | null; sessionId?: string | null; file?: string | null; at: string }
 export interface Notice { id: string; sessionId: string; name: string; kind: string; text: string; at: string }
 export interface Operation { id: string; text: string; status: string; result?: string; at: string; images?: string[] }
-export interface Settings { defaultAgent: AgentId; defaultAccounts?: Record<string, string>; transcribeProvider?: 'local' | 'openai' | 'openrouter' | 'off'; defaultBypass: boolean; defaultEffort?: Effort; terminalFontSize?: number; terminalAppearance?: 'focus' | 'original'; workspaceTheme?: ThemePreference; chatTheme?: ThemePreference; workspaceRoute?: string | null; selectedId?: string | null; coordinatorEffort?: 'medium' | 'high'; voiceName?: string; voiceStyle?: string; handoffAfter?: number; handoffAt?: number; terminalOptionMeta?: boolean; collapsedGroups?: string[]; groupColors?: Record<string, string>; systemEvents?: SystemEventsMode; computers?: Computer[]; defaultPlace?: string; projects?: Record<string, ProjectChoice>; autoPull?: boolean; autoGroupTabs?: boolean; autoCommitProjects?: string[] }
+export interface Settings { defaultAgent: AgentId; defaultAccounts?: Record<string, string>; transcribeProvider?: 'local' | 'openai' | 'openrouter' | 'off'; defaultBypass: boolean; defaultEffort?: Effort; terminalFontSize?: number; terminalAppearance?: 'focus' | 'original'; workspaceTheme?: ThemePreference; chatTheme?: ThemePreference; workspaceRoute?: string | null; selectedId?: string | null; coordinatorEffort?: 'medium' | 'high'; /** Which agent answers in Talk. */ coordinatorAgent?: AgentId; voiceName?: string; voiceStyle?: string; handoffAfter?: number; handoffAt?: number; terminalOptionMeta?: boolean; collapsedGroups?: string[]; groupColors?: Record<string, string>; systemEvents?: SystemEventsMode; computers?: Computer[]; defaultPlace?: string; projects?: Record<string, ProjectChoice>; autoPull?: boolean; autoGroupTabs?: boolean; autoCommitProjects?: string[] }
 export type SystemEventsMode = 'full' | 'compact' | 'hidden'
 export interface VoiceOwner { clientId: string; surface: 'chats' | 'workspace' }
 export interface FileEntry { name: string; path: string; directory: boolean; size: number; modifiedAt: string | null }
@@ -78,7 +80,7 @@ export interface Preview { path: string; name: string; size: number; kind: 'docu
 export interface DesktopState {
   ready: boolean; connected: boolean; error: string | null; repo: string; contentBase: string
   agents: AgentInfo[]; accounts: AccountInfo[]; sessions: ChatSession[]; selectedId: string | null; notices: Notice[]
-  settings: Settings; remote?: RemoteOverview; coordinator: string; voice: { configured: boolean; owner: VoiceOwner | null }
+  settings: Settings; remote?: RemoteOverview; coordinator: string; /** The agent Talk uses while Settings has no choice. */ coordinatorAgent?: AgentId; voice: { configured: boolean; owner: VoiceOwner | null }
   operations: Operation[]; preview: Preview | null
   /** What the Chats window shows, and the page of Settings that is open. */
   view: 'chat' | 'workspace'; settingsPage: SettingsPage | null; onTop: boolean

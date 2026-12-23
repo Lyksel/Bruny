@@ -1,13 +1,15 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import pty from 'node-pty';
 import { commandPath, wrapCommand } from './agents.mjs';
 import { statusFolder } from './claude-status.mjs';
-import { ptyOptions, terminateProcessTree } from './platform.mjs';
+import { ptyOptions, quietPty, terminateProcessTree } from './platform.mjs';
+import { clearProfiles, openPrivately } from './private-browser.mjs';
 import { readJson, saveJson } from './util.mjs';
 
 // Several accounts of one agent. Claude Code and Codex keep everything of an account
@@ -21,7 +23,7 @@ import { readJson, saveJson } from './util.mjs';
 export const MAIN = 'main';
 const KINDS = {
   claude: { command: 'claude', variable: 'CLAUDE_CONFIG_DIR', folder: '.claude', signIn: ['auth', 'login'], keys: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'] },
-  codex: { command: 'codex', variable: 'CODEX_HOME', folder: '.codex', signIn: ['login'], keys: ['CODEX_API_KEY', 'CODEX_ACCESS_TOKEN'] },
+  codex: { command: 'codex', variable: 'CODEX_HOME', folder: '.codex', keys: ['CODEX_API_KEY', 'CODEX_ACCESS_TOKEN'] },
 };
 export const accountAgents = Object.keys(KINDS);
 const FRESH = 60_000;
@@ -50,15 +52,27 @@ export function codexLimits(result, now) {
 export function claudeLimits(limits, now) {
   return [['5 hours', limits?.five_hour], ['Week', limits?.seven_day]].filter(([, item]) => item?.used_percentage != null).map(([label, item]) => window(label, item.used_percentage, item.resets_at, now));
 }
+// The report behind Claude Code's /usage. The rows are the provider's own; a limit for one
+// model carries its name: https://code.claude.com/docs/en/agent-sdk/typescript (SDKUsageReport).
+export function claudeUsage(report, now) {
+  const names = { session: '5 hours', weekly_all: 'Week' }, rows = report?.rate_limits?.limits;
+  return (Array.isArray(rows) ? rows : []).filter(row => Number.isFinite(row?.percent)).map(row => {
+    const scope = row.scope?.model?.display_name || row.scope?.surface?.display_name;
+    return window(names[row.kind] || [row.group === 'session' ? '5 hours' : row.group === 'weekly' ? 'Week' : clean(row.group || row.kind) || 'Limit', clean(scope)].filter(Boolean).join(' · '), row.percent, row.resets_at, now);
+  });
+}
+// Claude Code answers /usage itself: no model is asked and nothing is used up. It runs
+// without the person's hooks, tools and servers and leaves no conversation behind.
+const USAGE = ['-p', '/usage', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', '--tools=', '--setting-sources='];
 export function antigravityLimits(answer, now) {
   return (answer?.command?.data?.groups || []).flatMap(group => (group.buckets || []).filter(item => item.remaining_fraction != null).map(item => window(`${group.name} · ${item.window === '5h' ? '5 hours' : item.window === 'weekly' ? 'Week' : item.window}`, (1 - item.remaining_fraction) * 100, item.reset_time, now)));
 }
 
 // Runs a CLI once and returns its output, also when it ends with an error.
-function output(file, args, env, timeout = 20_000) {
+function output(file, args, env, { timeout = 20_000, cwd } = {}) {
   const command = wrapCommand(file, args);
   return new Promise(resolve => {
-    const child = spawn(command.file, command.args, { env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn(command.file, command.args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     let text = '';
     const timer = setTimeout(() => void terminateProcessTree(child.pid, { force: true }), timeout);
     child.stdout.on('data', chunk => { if (text.length < 1_000_000) text += chunk; });
@@ -68,34 +82,49 @@ function output(file, args, env, timeout = 20_000) {
 }
 const parsed = text => { try { return JSON.parse(text); } catch { return null; } };
 
-// Asks Codex itself, over the same protocol as its own apps. No thread is started.
-async function askCodex(file, env, timeout = 20_000) {
+// Codex' own server, over the same protocol as its apps. No thread is started.
+function codexServer(file, env, notice = () => {}) {
   const command = wrapCommand(file, ['app-server', '--stdio']), child = spawn(command.file, command.args, { env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }), waiting = new Map();
-  let id = 0;
-  const ended = () => { for (const { resolve } of waiting.values()) resolve({ error: true }); waiting.clear(); };
+  let id = 0, over = false;
+  const ended = () => { over = true; for (const resolve of waiting.values()) resolve({ error: true }); waiting.clear(); };
   child.on('error', ended); child.on('exit', ended); child.stdin.on('error', ended);
-  createInterface({ input: child.stdout }).on('line', line => { const message = parsed(line); if (message?.id != null && !message.method) { waiting.get(message.id)?.resolve(message); waiting.delete(message.id); } });
+  createInterface({ input: child.stdout }).on('line', line => { const message = parsed(line); if (message?.id != null && !message.method) { waiting.get(message.id)?.(message); waiting.delete(message.id); } else if (message?.method) notice(message); });
   const send = value => { if (child.stdin.writable) child.stdin.write(JSON.stringify(value) + '\n'); };
-  const ask = (method, params) => new Promise(resolve => { waiting.set(++id, { resolve }); send({ id, method, params }); });
-  const timer = setTimeout(ended, timeout);
+  // One answer that never comes must not hold up the page.
+  const ask = (method, params, timeout = 20_000) => new Promise(resolve => {
+    if (over) { resolve({ error: true }); return; }
+    const mine = ++id, timer = setTimeout(() => { waiting.delete(mine); resolve({ error: true }); }, timeout);
+    waiting.set(mine, value => { clearTimeout(timer); resolve(value); }); send({ id: mine, method, params });
+  });
+  return {
+    child, ask,
+    async begin() {
+      if ((await ask('initialize', { clientInfo: { name: 'mrmak_desktop', title: 'Bruny Desktop', version: '0.1.0' } })).error) return false;
+      send({ method: 'initialized', params: {} }); return true;
+    },
+    async close() { ended(); if (child.exitCode === null) await terminateProcessTree(child.pid, { force: true }); },
+  };
+}
+async function askCodex(file, env) {
+  const codex = codexServer(file, env);
   try {
-    if ((await ask('initialize', { clientInfo: { name: 'mrmak_desktop', title: 'Bruny Desktop', version: '0.1.0' } })).error) return null;
-    send({ method: 'initialized', params: {} });
-    const account = (await ask('account/read', {})).result?.account || null;
-    const limits = account && account.type !== 'apiKey' ? await ask('account/rateLimits/read') : null;
+    if (!await codex.begin()) return null;
+    const account = (await codex.ask('account/read', {})).result?.account || null;
+    const limits = account && account.type !== 'apiKey' ? await codex.ask('account/rateLimits/read') : null;
     return { account, limits: limits?.result || null };
-  } finally { clearTimeout(timer); if (child.exitCode === null) await terminateProcessTree(child.pid, { force: true }); }
+  } finally { await codex.close(); }
 }
 
 export class Accounts {
-  constructor({ stateDir, root = path.join(os.homedir(), '.bruny', 'accounts'), home = os.homedir(), env = () => process.env, sessions = () => [], changed = () => {} }) {
-    Object.assign(this, { stateDir, root: path.resolve(root), userHome: home, env, sessions, changed });
+  constructor({ stateDir, root = path.join(os.homedir(), '.bruny', 'accounts'), home = os.homedir(), env = () => process.env, sessions = () => [], changed = () => {}, openPage = url => openPrivately(url, { env: env() }) }) {
+    Object.assign(this, { stateDir, root: path.resolve(root), userHome: home, env, sessions, changed, openPage });
     this.file = path.join(stateDir, 'accounts.json'); this.items = []; this.names = {}; this.states = new Map(); this.checking = new Map(); this.signIns = new Map();
   }
   async init() {
     const saved = await readJson(this.file, {});
     this.items = (Array.isArray(saved.accounts) ? saved.accounts : []).filter(item => KINDS[item?.agent] && /^[a-f0-9-]{36}$/.test(item.id || '')).map(({ id, agent, name }) => ({ id, agent, name: clean(name) || 'Account' }));
     this.names = saved.names && typeof saved.names === 'object' ? saved.names : {};
+    void clearProfiles();
     return this;
   }
   save() { return saveJson(this.file, { accounts: this.items, names: this.names }); }
@@ -183,7 +212,9 @@ export class Accounts {
     const env = this.environment(agent, id);
     if (agent === 'claude') {
       const status = parsed((await output(file, ['auth', 'status', '--json'], env)).text);
-      return !status ? { state: 'unknown' } : status.loggedIn ? { state: 'ready', email: status.email || null, plan: status.subscriptionType || null } : { state: 'signed-out' };
+      if (!status?.loggedIn) return { state: status ? 'signed-out' : 'unknown' };
+      const report = (await output(file, USAGE, env, { cwd: this.stateDir })).text.split('\n').map(parsed).find(message => message?.usage_report)?.usage_report, limits = claudeUsage(report);
+      return { state: 'ready', email: status.email || null, plan: status.subscriptionType || null, ...(limits.length && { limits, measuredAt: new Date().toISOString() }) };
     }
     const answer = await askCodex(file, env);
     if (!answer) return { state: 'unknown' };
@@ -192,49 +223,81 @@ export class Accounts {
     const base = { email: answer.account.email || null, plan: answer.account.planType || null };
     return { ...base, state: 'ready', ...(answer.limits && { limits: codexLimits(answer.limits), measuredAt: new Date().toISOString() }) };
   }
-  // Claude Code reports its limits only to the status line of a running chat, so the
-  // newest report of a chat with this account counts.
+  // An older Claude Code, or one that is offline, does not answer /usage with numbers. Its
+  // running chats report them to the status line; the newest report of this account counts.
   async current(agent, id, { at: _at, ...state }) {
-    if (agent !== 'claude' || state.state !== 'ready') return state;
+    if (agent !== 'claude' || state.state !== 'ready' || state.limits) return state;
     const chats = this.sessions().filter(session => session.agent === 'claude' && !session.remote && (session.account || MAIN) === id);
     const reports = (await Promise.all(chats.map(session => readJson(path.join(statusFolder(this.stateDir), `${session.id}.json`), null).catch(() => null)))).filter(report => report?.limits && Number.isFinite(report.limitsAt));
     const newest = reports.sort((a, b) => b.limitsAt - a.limitsAt)[0];
     return newest ? { ...state, limits: claudeLimits(newest.limits), measuredAt: new Date(newest.limitsAt).toISOString() } : state;
   }
 
-  /** Starts the CLI's own sign-in, which opens the browser. The person finishes it there. */
-  signIn(agent, id = MAIN) {
+  /** Starts the CLI's own sign-in. Its page opens in a clean browser window; the person finishes it there. */
+  async signIn(agent, id = MAIN) {
     if (!this.find(agent, id)) throw fail('This account no longer exists.', 404);
     const file = this.program(agent); if (!file) throw fail(`Install its terminal program first. Settings, What is missing shows how.`);
     const key = `${agent}:${id}`; if (this.signIns.has(key)) return this.signInState(agent, id);
     // One at a time: both CLIs wait for the browser on a fixed local address.
     if (this.signIns.size) throw fail('Finish or cancel the other sign-in first.', 409);
-    const command = wrapCommand(file, KINDS[agent].signIn);
-    const proc = pty.spawn(command.file, command.args, ptyOptions({ cwd: this.userHome, env: this.environment(agent, id), cols: 500, rows: 30 }));
-    const job = { proc, text: '', url: null };
+    const job = { url: null, browser: undefined, ended: false, stop: async () => {} };
     this.signIns.set(key, job);
-    const timer = setTimeout(() => void this.cancel(agent, id), 10 * 60_000); timer.unref();
-    proc.onData(data => {
-      job.text = (job.text + data).slice(-20_000);
-      // eslint-disable-next-line no-control-regex
-      const url = /https:\/\/[^\s\x07\x1b"'<>]+/.exec(job.text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''))?.[0];
-      if (url && url !== job.url) { job.url = url; this.changed(); }
-    });
-    proc.onExit(() => { clearTimeout(timer); if (this.signIns.get(key) === job) this.signIns.delete(key); this.states.delete(key); this.changed(); });
+    job.timer = setTimeout(() => void this.cancel(agent, id), 10 * 60_000); job.timer.unref();
+    job.finish = () => { if (job.ended) return; job.ended = true; clearTimeout(job.timer); if (this.signIns.get(key) === job) this.signIns.delete(key); this.states.delete(key); this.changed(); };
+    try { await (agent === 'codex' ? this.signInCodex(job, file, id) : this.signInClaude(job, file, id)); }
+    catch (error) { await job.stop(); job.finish(); throw error; }
     this.changed();
     return this.signInState(agent, id);
   }
-  signInState(agent, id) { const job = this.signIns.get(`${agent}:${id}`); return job ? { running: true, url: job.url } : { running: false }; }
+  // The page is opened once. Without a suitable browser Settings offers the address itself.
+  async show(job, url) {
+    if (job.url || job.ended) return;
+    job.url = url; this.changed();
+    job.browser = await this.openPage(url).catch(() => null); this.changed();
+  }
+  // `claude auth login` hands the address that returns by itself to BROWSER (see
+  // sign-in-link.cjs) and prints another one, whose page shows a code to paste.
+  async signInClaude(job, file, id) {
+    const folder = await mkdtemp(path.join(os.tmpdir(), 'bruny-link-')), link = path.join(folder, 'address');
+    // A desktop app starts Node by an extended path (\\?\D:\…), which other programs may not start.
+    const plain = value => value.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/, ''), helper = plain(fileURLToPath(new URL('./sign-in-link.cjs', import.meta.url))).replaceAll('\\', '/');
+    const env = { ...this.environment('claude', id), BROWSER: plain(process.execPath), NODE_OPTIONS: `--require "${helper}"`, BRUNY_SIGN_IN_LINK: link };
+    const command = wrapCommand(file, KINDS.claude.signIn), proc = quietPty(pty.spawn(command.file, command.args, ptyOptions({ cwd: this.userHome, env, cols: 500, rows: 30 })));
+    job.write = value => proc.write(value);
+    job.stop = async () => { await terminateProcessTree(proc.pid, { force: true }); try { proc.kill(); } catch { /* It has ended. */ } };
+    let text = '', printed = null, waited = 0;
+    proc.onData(data => {
+      text = (text + data).slice(-20_000);
+      printed ||= /https:\/\/[^\s\x07\x1b"'<>]+/.exec(text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''))?.[0];
+    });
+    const timer = setInterval(async () => {
+      const address = (await readFile(link, 'utf8').catch(() => '')).trim();
+      if (/^https:\/\/\S+$/.test(address)) { clearInterval(timer); void this.show(job, address); }
+      else if (printed && (waited += 200) >= 3000) { clearInterval(timer); job.code = true; void this.show(job, printed); }
+    }, 200); timer.unref();
+    proc.onExit(() => { clearInterval(timer); void rm(folder, { recursive: true, force: true }).catch(() => {}); job.finish(); });
+  }
+  // Codex' own server names the address without opening a browser, and says when it is done:
+  // https://developers.openai.com/codex/app-server
+  async signInCodex(job, file, id) {
+    const codex = codexServer(file, this.environment('codex', id), message => { if (message.method === 'account/login/completed') void job.stop(); });
+    job.stop = async () => { await codex.close(); job.finish(); };
+    codex.child.once('exit', job.finish);
+    if (!await codex.begin()) throw fail('Codex did not start its sign-in. Update Codex, then try again.');
+    const { result, error } = await codex.ask('account/login/start', { type: 'chatgpt' });
+    if (!/^https:\/\//.test(result?.authUrl || '')) throw fail(typeof error?.message === 'string' ? `Codex: ${error.message.slice(0, 300)}` : 'Codex did not start its sign-in. Update Codex, then try again.');
+    void this.show(job, result.authUrl);
+  }
+  signInState(agent, id) { const job = this.signIns.get(`${agent}:${id}`); return job ? { running: true, url: job.url, ...(job.browser !== undefined && { browser: job.browser }), ...(job.code && { code: true }) } : { running: false }; }
   /** Claude shows a code in the browser when it cannot come back by itself. */
   code(agent, id, value) {
-    const job = this.signIns.get(`${agent}:${id}`); if (!job) throw fail('The sign-in has already ended.');
+    const job = this.signIns.get(`${agent}:${id}`); if (!job?.write) throw fail('The sign-in has already ended.');
     if (typeof value !== 'string' || !/^[\w#.~-]{4,2000}$/.test(value.trim())) throw fail('Paste the code from the browser.');
-    job.proc.write(value.trim()); setTimeout(() => { try { job.proc.write('\r'); } catch { /* It has ended. */ } }, 150).unref();
+    job.write(value.trim()); setTimeout(() => { try { job.write('\r'); } catch { /* It has ended. */ } }, 150).unref();
   }
   async cancel(agent, id) {
     const key = `${agent}:${id}`, job = this.signIns.get(key); if (!job) return;
-    this.signIns.delete(key); await terminateProcessTree(job.proc.pid, { force: true }); try { job.proc.kill(); } catch { /* It has ended. */ }
-    this.changed();
+    this.signIns.delete(key); await job.stop(); job.finish();
   }
   /** Every account as Settings and the new chat show it. */
   async overview({ agents = [...accountAgents, 'antigravity'], fresh = false } = {}) {

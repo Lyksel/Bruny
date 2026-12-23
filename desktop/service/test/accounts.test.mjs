@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { Accounts, accountEnvironment, antigravityLimits, claudeLimits, codexLimits } from '../accounts.mjs';
+import { Accounts, accountEnvironment, antigravityLimits, claudeLimits, claudeUsage, codexLimits } from '../accounts.mjs';
 import { isWindows } from '../platform.mjs';
+import { browserArguments, clearProfiles, openPrivately } from '../private-browser.mjs';
 import { createService } from '../server.mjs';
 
 const exists = file => stat(file).then(() => true, () => false);
@@ -15,10 +17,14 @@ async function program(bin, name, script) {
   const file = path.join(bin, isWindows ? `${name}.cmd` : name);
   await writeFile(file, isWindows ? `@"${process.execPath}" "${code}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${code}" "$@"\n`); await chmod(file, 0o755);
 }
-const CLAUDE = `const signed = !!process.env.CLAUDE_CONFIG_DIR && !process.env.ANTHROPIC_API_KEY; console.log(JSON.stringify({ loggedIn: signed, email: 'work@example.test', subscriptionType: 'max' })); process.exit(signed ? 0 : 1);`;
+const CLAUDE = `import { spawnSync } from 'node:child_process'; import { existsSync } from 'node:fs'; import path from 'node:path';
+if (process.argv.includes('/usage')) { if (existsSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'usage'))) console.log(JSON.stringify({ type: 'assistant', usage_report: { rate_limits: { limits: [{ kind: 'session', percent: 55, resets_at: '2100-01-01T00:00:00Z' }, { kind: 'weekly_scoped', group: 'weekly', percent: 12, resets_at: '2100-01-01T00:00:00Z', scope: { model: { display_name: 'Opus' } } }] } } })); process.exit(0); }
+if (process.argv[3] === 'login') { if (!process.env.NO_BROWSER) spawnSync(process.env.BROWSER, ['https://claude.example/authorize?a=1&redirect_uri=http%3A%2F%2Flocalhost%3A1%2Fcallback'], { stdio: 'ignore' }); console.log('Visit https://claude.example/manual?code=true'); process.stdin.on('data', data => { if (String(data).includes('the-code')) process.exit(0); }); await new Promise(() => setInterval(() => {}, 1000)); }
+const signed = !!process.env.CLAUDE_CONFIG_DIR && !process.env.ANTHROPIC_API_KEY; console.log(JSON.stringify({ loggedIn: signed, email: 'work@example.test', subscriptionType: 'max' })); process.exit(signed ? 0 : 1);`;
 const CODEX = `import { createInterface } from 'node:readline';
 if (process.argv[2] === 'login') process.exit(0);
 createInterface({ input: process.stdin }).on('line', line => { const { id, method } = JSON.parse(line); if (id == null) return;
+  if (method === 'account/login/start') { console.log(JSON.stringify({ id, result: { loginId: 'l', authUrl: 'https://openai.example/authorize' } })); setTimeout(() => console.log(JSON.stringify({ method: 'account/login/completed', params: { loginId: 'l', success: true } })), 1500); return; }
   const result = method === 'account/read' ? { account: process.env.CODEX_HOME ? { type: 'chatgpt', email: 'x@example.test', planType: 'plus' } : null } : method === 'account/rateLimits/read' ? { rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: 4102444800 }, secondary: { usedPercent: 7, windowDurationMins: 10080, resetsAt: 4102444800 } } } : {};
   console.log(JSON.stringify({ id, result })); });`;
 async function fixture(t) {
@@ -65,6 +71,9 @@ test('each account is asked in its own folder, and a key in the environment does
   await report('a', 10, 1000); await report('b', 30, 2000); await report('c', 90, 3000);
   sessions.push({ id: 'a', agent: 'claude', account: work.id }, { id: 'b', agent: 'claude', account: work.id }, { id: 'c', agent: 'claude' });
   assert.equal((await accounts.check('claude', work.id)).limits[0].used, 30);
+  // What Claude Code itself reports comes first, without any chat.
+  await writeFile(path.join(accounts.home('claude', work.id), 'usage'), '');
+  assert.deepEqual((await accounts.check('claude', work.id, { fresh: true })).limits.map(item => [item.label, item.used]), [['5 hours', 55], ['Week · Opus', 12]]);
   sessions[0].status = 'running'; await assert.rejects(accounts.remove('claude', work.id), /A chat is open/);
   sessions[0].status = 'stopped'; const folder = accounts.home('claude', work.id); await accounts.remove('claude', work.id);
   assert.equal(await exists(folder), false); assert.equal(await exists(path.join(home, '.claude')), true); await assert.rejects(accounts.remove('claude', 'main'), /no longer exists/);
@@ -76,6 +85,40 @@ test('limits read the same from every agent, and a window that started again is 
   assert.deepEqual(claudeLimits(undefined, now), []); assert.deepEqual(codexLimits({ rateLimits: { primary: null, secondary: null } }, now), []);
   assert.deepEqual(antigravityLimits({ command: { data: { groups: [{ name: 'Gemini', buckets: [{ window: '5h', remaining_fraction: 0.75, reset_time: '2026-12-23T13:00:00Z' }] }] } } }, now), [{ label: 'Gemini · 5 hours', used: 25, resetsAt: '2026-12-23T13:00:00.000Z' }]);
   assert.equal(accountEnvironment('claude', undefined, process.env), process.env); assert.equal(accountEnvironment('codex', '/x', { CODEX_ACCESS_TOKEN: 'k' }).CODEX_ACCESS_TOKEN, undefined);
+});
+
+const settle = async (check, message) => { for (const end = Date.now() + 15_000; !check();) { assert.ok(Date.now() < end, message); await new Promise(resolve => setTimeout(resolve, 50)); } };
+test('a sign-in opens its page in a clean window, never in the usual browser', async t => {
+  const { home, state, env, root } = await fixture(t), opened = [];
+  let browser = 'Chrome';
+  const accounts = await new Accounts({ stateDir: state, root, home, env: () => env, openPage: async url => { opened.push(url); return browser; } }).init(); t.after(() => accounts.close?.());
+  const work = await accounts.add({ agent: 'claude', name: 'Work' }), shown = (agent, id) => accounts.signInState(agent, id);
+  await accounts.signIn('claude', work.id); await settle(() => shown('claude', work.id).browser, 'the page opens');
+  assert.deepEqual(shown('claude', work.id), { running: true, url: 'https://claude.example/authorize?a=1&redirect_uri=http%3A%2F%2Flocalhost%3A1%2Fcallback', browser: 'Chrome' });
+  await assert.rejects(accounts.signIn('codex'), /Finish or cancel/); await accounts.cancel('claude', work.id); assert.deepEqual(shown('claude', work.id), { running: false });
+  // A CLI that only prints its address needs the code; without a browser the link is offered.
+  env.NO_BROWSER = '1'; browser = null; await accounts.signIn('claude', work.id); await settle(() => shown('claude', work.id).browser === null, 'the printed address is used');
+  assert.deepEqual(shown('claude', work.id), { running: true, url: 'https://claude.example/manual?code=true', browser: null, code: true });
+  accounts.code('claude', work.id, 'the-code'); await settle(() => !shown('claude', work.id).running, 'the code ends the sign-in');
+  // Codex says itself when it is done.
+  browser = 'Edge'; const second = await accounts.add({ agent: 'codex', name: 'Second' }); await accounts.signIn('codex', second.id);
+  await settle(() => shown('codex', second.id).browser === 'Edge', 'Codex opens its page'); assert.equal(opened.at(-1), 'https://openai.example/authorize');
+  await settle(() => !shown('codex', second.id).running, 'Codex is signed in');
+});
+
+test('the clean window starts with an empty profile that is deleted afterwards', async t => {
+  const { base } = await fixture(t), folder = path.join(base, 'profiles'), url = 'https://claude.example/a?b=c'; await mkdir(folder);
+  const file = '/x/chrome', left = async () => (await readdir(folder)).length, runs = [], start = (_file, args) => { const child = new EventEmitter(); runs.push([args, child]); return child; };
+  assert.equal(await openPrivately(url, { find: () => null, start, folder }), null); assert.equal(runs.length, 0);
+  assert.equal(await openPrivately(url, { find: () => ({ name: 'Chrome', file, flag: '--incognito' }), start, folder }), 'Chrome');
+  const [args, child] = runs[0]; assert.ok(args[0].startsWith(`--user-data-dir=${folder}`)); assert.ok(args.includes('--incognito')); assert.equal(args.at(-1), url);
+  assert.equal(await left(), 1); child.emit('exit', 0); await new Promise(resolve => setTimeout(resolve, 200)); assert.equal(await left(), 0);
+  // One that cannot start is no window.
+  assert.equal(await openPrivately(url, { find: () => ({ name: 'Edge', file, flag: '--inprivate' }), start: () => { const broken = new EventEmitter(); queueMicrotask(() => broken.emit('error', new Error('no'))); return broken; }, folder }), null); assert.equal(await left(), 0);
+  await mkdir(path.join(folder, 'bruny-sign-in-old')); await mkdir(path.join(folder, 'mine')); await clearProfiles(folder); assert.deepEqual(await readdir(folder), ['mine']);
+  assert.deepEqual(browserArguments({ firefox: true }, '/p', url), ['-profile', '/p', '-no-remote', '-private-window', url]);
+  for (const bad of ['file:///etc/passwd', '--load-extension=x', 'https://a.example/ --x', 'http://a.example']) assert.throws(() => browserArguments({ flag: '--incognito' }, '/p', bad), /no valid address/);
+  assert.deepEqual(claudeUsage(null), []); assert.deepEqual(claudeUsage({ rate_limits: null }), []);
 });
 
 test('a chat starts with the default, the project or the chosen account and keeps it', async t => {

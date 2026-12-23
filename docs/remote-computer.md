@@ -70,7 +70,8 @@ the terminal. Its default answer is **No, exit**; choose **Yes** with the arrow 
 
 On Linux and macOS the agent runs in `tmux` there. When this computer sleeps, shuts down or loses its
 connection, the turn continues, and the project is committed there after every turn.
-If the agent asks something, it waits for you. Closing a chat's tab ends it there;
+If the agent asks something, it waits for you. Closing a chat's tab ends it there, or at the
+next contact when that computer cannot be reached (History says so);
 quitting Bruny does not.
 
 ## Always the same state everywhere

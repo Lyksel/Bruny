@@ -10,16 +10,18 @@ const text = (problem: unknown) => problem instanceof Error ? problem.message : 
 const states: Record<string, string> = { ready: 'Signed in', 'signed-out': 'Not signed in', expired: 'Sign in again', missing: 'Not installed', unknown: 'Installed' }
 
 function Limits({ item }: { item: AccountInfo }) {
-  if (!item.limits?.length) return item.state === 'ready' ? <p>{item.agent === 'claude' ? 'Claude reports its limits after the first answer in a chat with this account.' : 'No limits reported.'}</p> : null
+  if (!item.limits?.length) return item.state === 'ready' ? <p>{item.agent === 'claude' ? 'Claude did not report its limits. Check again, or see them after the next answer in a chat with this account.' : 'No limits reported.'}</p> : null
   return <div className="account-limits">{item.limits.map(limit => <div key={limit.label}><span>{limit.label}</span><div className="limit-bar" role="meter" aria-label={`${limit.label} used`} aria-valuenow={limit.used} aria-valuemin={0} aria-valuemax={100}><i className={limit.used >= 90 ? 'full' : ''} style={{ width: `${limit.used}%` }} /></div><b>{limit.used}% used</b><small>{resets(limit.resetsAt)}</small></div>)}
     {item.measuredAt && <small className="limits-at">As of {new Date(item.measuredAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>}</div>
 }
 /** The CLI's own sign-in is running; the person finishes it in the browser. */
 function SigningIn({ item, run }: { item: AccountInfo; run: (work: () => Promise<unknown>) => Promise<boolean> }) {
   const [code, setCode] = useState(''), [copied, setCopied] = useState(false), key = { agent: item.agent, id: item.id }, url = item.signIn?.url
-  return <div className="account-sign-in" role="status"><p><strong>Finish signing in in your browser.</strong> If it is still signed in to another account, switch there first or open the link in a private window.</p>
-    <div className="setting-actions">{url && <><a className="desk-secondary" href={url} target="_blank" rel="noreferrer">Open the page again</a><button type="button" className="desk-secondary" onClick={() => void navigator.clipboard.writeText(url).then(() => setCopied(true), () => {})}>{copied ? 'Copied' : 'Copy link'}</button></>}<button type="button" className="desk-secondary" onClick={() => void run(() => api('/accounts/sign-in', key, 'DELETE'))}>Cancel</button></div>
-    {item.agent === 'claude' && url && <form className="setting-name" onSubmit={event => { event.preventDefault(); void run(() => api('/accounts/code', { ...key, code })).then(done => { if (done) setCode('') }) }}><label>Only if the page shows a code<input value={code} spellCheck={false} autoComplete="off" onChange={event => setCode(event.target.value)} /></label><button className="desk-secondary" disabled={!code.trim()}>Send</button></form>}
+  return <div className="account-sign-in" role="status">{!url || item.signIn?.browser === undefined ? <p><strong>Opening the sign-in page…</strong></p>
+      : item.signIn.browser ? <p><strong>Finish signing in in the new {item.signIn.browser} window.</strong> It knows no cookies, so no other account is signed in there. Bruny forgets it when you close it.</p>
+      : <p><strong>Open the sign-in page yourself.</strong> Bruny found no Chrome, Edge, Brave, Chromium or Firefox for a clean window. Copy the link into a private window, or your usual browser may take the account it is still signed in to.</p>}
+    <div className="setting-actions">{url && <><a className="desk-secondary" href={url} target="_blank" rel="noreferrer">Open in my usual browser</a><button type="button" className="desk-secondary" onClick={() => void navigator.clipboard.writeText(url).then(() => setCopied(true), () => {})}>{copied ? 'Copied' : 'Copy link'}</button></>}<button type="button" className="desk-secondary" onClick={() => void run(() => api('/accounts/sign-in', key, 'DELETE'))}>Cancel</button></div>
+    {item.agent === 'claude' && url && <form className="setting-name" onSubmit={event => { event.preventDefault(); void run(() => api('/accounts/code', { ...key, code })).then(done => { if (done) setCode('') }) }}><label>{item.signIn?.code ? 'Paste the code the page shows' : 'Only if the page shows a code'}<input value={code} spellCheck={false} autoComplete="off" onChange={event => setCode(event.target.value)} /></label><button className="desk-secondary" disabled={!code.trim()}>Send</button></form>}
   </div>
 }
 function AccountCard({ item, all, usual }: { item: AccountInfo; all: AccountInfo[]; usual: boolean }) {
@@ -45,7 +47,7 @@ function AddAccount({ agent }: { agent: AgentId }) {
     event.preventDefault(); setBusy(true); setError('')
     try { const item = await api<AccountInfo>('/accounts', { agent, name }); setOpen(false); setName(''); await api('/accounts/sign-in', { agent, id: item.id }) } catch (problem) { setError(text(problem)) } finally { setBusy(false) }
   }
-  return <>{open ? <form className="computer-card account-add" onSubmit={event => void add(event)}><strong className="computer-new">Add a {labels[agent]} account</strong><label>Name<input autoFocus value={name} maxLength={40} required placeholder="For example: Work" onChange={event => setName(event.target.value)} /></label><p>Your browser opens to sign in. Personal settings, skills and MCP servers are copied once.</p>
+  return <>{open ? <form className="computer-card account-add" onSubmit={event => void add(event)}><strong className="computer-new">Add a {labels[agent]} account</strong><label>Name<input autoFocus value={name} maxLength={40} required placeholder="For example: Work" onChange={event => setName(event.target.value)} /></label><p>A clean browser window opens to sign in. Personal settings, skills and MCP servers are copied once.</p>
     <div className="setting-actions"><button className="desk-primary" disabled={busy || !name.trim()}>{busy ? 'One moment…' : 'Add & sign in'}</button><button type="button" className="desk-secondary" onClick={() => setOpen(false)}>Cancel</button></div></form>
     : <button className="desk-secondary computer-add" onClick={() => { setOpen(true); setError('') }}><Icon name="plus" size={15} />Add a {labels[agent]} account</button>}
     {error && <p className="desk-error-inline" role="alert">{error}</p>}</>

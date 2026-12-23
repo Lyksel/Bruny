@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- Keep several Claude Code and Codex accounts under **Settings > Accounts** and choose one for every new chat, for a project or as the default, on the phone too. The page shows how much of each limit is used. Bruny never switches accounts by itself. See [Several accounts](docs/accounts.md).
+- Keep several Claude Code and Codex accounts under **Settings > Accounts** and choose one for every new chat, for a project or as the default, on the phone too. The page shows how much of each limit is used, for Claude Code too without an open chat. Bruny never switches accounts by itself. See [Several accounts](docs/accounts.md).
+- Sign in to an account in a clean browser window without cookies, so your browser no longer picks the account it is already signed in to.
+- Choose **Codex, Claude Code or Antigravity** for Talk to Bruny, under **Settings > Speech** or in its panel.
+- Fix a dead end after closing a chat whose other computer was not connected: an unexpected error no longer stops the whole service. The chat ends there at the next contact, and History says so until then. Codex and Kimi chats now end there at once, too.
 - Set up local dictation and Read aloud with one button under **Settings > Speech**. Bruny uses a suitable Python from this computer or fetches one for itself, and shows the progress.
 - Start with the chat. **Workspace** opens cards, reports and files in the same window, and **Chat** returns to the conversation with its draft. A second window is optional.
 - Move the Workspace and MCP pages into the one Settings dialog. MCP also shows the servers of the open chat's project.

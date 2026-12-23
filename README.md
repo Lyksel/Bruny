@@ -217,7 +217,8 @@ Google controls model access and usage limits. History resumes the exact
 conversation recorded for that tab. Antigravity currently uses the terminal
 view on phones; structured replies and completion badges are not available yet.
 
-The optional voice coordinator specifically requires **Codex CLI** and your own
+The optional voice coordinator requires **Codex CLI**, **Claude Code** or
+**Antigravity**. Speaking with it also needs your own
 **OpenAI API key**. Voice API usage is billed separately. Leave voice off to use
 subscription-backed CLI chats without an API key.
 
@@ -330,9 +331,9 @@ and account configuration private.
 
 You can work entirely through the CLI chats. The floating nose adds an optional
 voice assistant: OpenAI Live supplies the voice connection over API, and the
-coordinator uses your signed-in Codex CLI. Voice API usage is billed separately
-from a CLI subscription. The coordinator uses your Codex model configuration
-unless you set `MRMAK_COORDINATOR_MODEL` in `.env`.
+coordinator uses your signed-in Codex, Claude Code or Antigravity CLI, as chosen
+under **Settings > Speech**. Voice API usage is billed separately from a CLI
+subscription. With Codex the coordinator uses your Codex model configuration unless you set `MRMAK_COORDINATOR_MODEL` in `.env`.
 
 fal.ai, Higgsfield and other providers are optional and use your own accounts.
 MCP configuration starts empty. **Settings > MCP** shows where connections are

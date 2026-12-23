@@ -31,4 +31,9 @@ createInterface({ input: process.stdin }).on('line', line => {
   if (line.trim() === 'quit') { void stop(); return; }
   try { service.nativeMessage(JSON.parse(line)); } catch { /* Ignore malformed native messages. */ }
 });
-process.on('uncaughtException', error => { process.stderr.write(`Service error: ${error.message}\n`); stop(); });
+// Every chat of the windows and the phone depends on this process, and nothing restarts
+// it. After the start, an unexpected error is logged and shown instead of ending it all.
+process.on('uncaughtException', error => {
+  try { process.stderr.write(`${new Date().toISOString()} Service error: ${error?.stack || error}\n`); } catch { /* The log is gone too. */ }
+  if (!exiting) service.reportFault(error);
+});

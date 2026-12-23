@@ -7,9 +7,11 @@ example a private one and one for work. You choose the account of every new chat
 
 1. Open **Settings > Accounts** and choose **Add a Claude Code account** or
    **Add a Codex account**. Give it a name.
-2. Your browser opens the provider's own sign-in page. If the browser is still
-   signed in to another account, switch there first, or copy the link into a
-   private window. Bruny says so when two entries turn out to be the same account.
+2. The provider's own sign-in page opens in a clean, private browser window with an
+   empty profile. It has no cookies, so no other account is signed in there. Bruny
+   deletes the profile when you close that window. Chrome, Edge, Brave, Chromium and
+   Firefox work; without one of them, copy the link into a private window. Bruny
+   says so when two entries turn out to be the same account.
 3. **Make default** decides which one new chats use when you choose nothing.
    Settings > Projects can fix another one for a project.
 
@@ -22,10 +24,11 @@ Its history, models, commands and MCP servers come from that account.
 The page shows how much of each limit is used and when it resets. The numbers
 come from the agents themselves:
 
-- **Codex** and **Antigravity** answer whenever the page asks.
-- **Claude Code** reports them only in a running chat, after its first answer. The
-  page shows the newest report and its time. A chat with your own Claude status
-  line reports nothing.
+- **Codex**, **Antigravity** and **Claude Code** answer whenever the page asks. No
+  model is used for it.
+- An older **Claude Code** that does not answer reports its limits only in a running
+  chat, after its first answer. The page then shows the newest report and its time. A
+  chat with your own Claude status line reports nothing.
 
 Bruny never switches accounts by itself when a limit is near. OpenAI's terms do
 not allow getting around rate limits, and Google does not allow pooling several
@@ -49,4 +52,4 @@ its chats first. The account itself stays with the provider.
 
 - Antigravity keeps one account at a time. Bruny shows its limits only.
 - Other computers use the sign-in they have.
-- **Talk to Bruny** uses your usual Codex account.
+- **Talk to Bruny** uses the usual account of the agent chosen for it.

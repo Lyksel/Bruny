@@ -140,7 +140,9 @@ export class RemoteComputer {
     return new Promise((resolve, reject) => {
       const child = this.start(place, script, { raw }), out = [];
       let stderr = '', timedOut = false;
-      const timer = setTimeout(() => { timedOut = true; child.kill(); }, timeout);
+      // A helper of ssh, such as a proxy command, can keep its pipes open after ssh is gone.
+      // Closing them makes sure that this step ends and nothing waits for it for ever.
+      const timer = setTimeout(() => { timedOut = true; child.kill(); setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, 2000).unref(); }, timeout);
       child.stdout.on('data', data => out.push(data));
       child.stderr.on('data', data => { stderr = (stderr + data).slice(-8000); });
       child.once('error', error => { clearTimeout(timer); reject(new Error(error.code === 'ENOENT' ? 'The SSH client is not installed on this computer.' : error.message)); });
@@ -425,7 +427,7 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
       if (this.closed || !session.remote || session.process || session.stopping || !this.reach.get(placeKey(session.remote))) continue;
       if (session.open && session.connectionLost && !session.launching) await this.sessions.resume(session.id).catch(() => {});
       // A tab closed while the other computer was unreachable ends there now.
-      else if (!session.open && this.running(session)) await this.end(session);
+      else if (!session.open && (session.endThere || this.running(session))) await this.end(session);
     }
   }
   // At start, after sleep, and every few minutes.
@@ -478,9 +480,14 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
     const { state, message, details } = pending() || this.entry(top) || {};
     for (const item of this.sessions.items.values()) if (!item.remote && ['waiting', 'conflict', 'blocked'].includes(item.sync?.state) && projectKey(await this.root(item.cwd) || item.cwd) === projectKey(top)) this.mark(item, { state, message, details });
   }
-  // A closed chat must not keep running there unseen.
-  async end(session) {
+  // A closed chat must not keep running there unseen. Reopening it waits for this, so it cannot end the new start.
+  end(session) {
+    session.ending ||= this.endNow(session).catch(() => {}).finally(() => { session.ending = null; });
+    return session.ending;
+  }
+  async endNow(session) {
     try { await this.run(session.remote, endScript(session.id), { timeout: 30_000 }); } catch { return; /* The next collection ends it. */ }
+    if (session.endThere) { session.endThere = undefined; this.sessions.changed(session); }
     const entry = this.projects.get(this.key(session.remote));
     if (entry?.live) this.note(session.remote, { live: entry.live.filter(id => id !== session.id) });
     if (entry && !this.closed) await this.collectFrom(entry);

@@ -29,6 +29,8 @@ ConversationTranscripts.prototype.read = async () => ({ supported: true, message
 await cp(path.join(root, 'public/assets'), path.join(root, 'dist/assets'), { recursive: true });
 let voiceReady = false, finishVoice; const script = path.join(base, 'voice.py'); await writeFile(script, '');
 const service = await createService({ repo, uiDir: path.join(root, 'dist'), accountsRoot, mcpOptions: { home: repo, env: {} }, voiceSetupOptions: { script, ready: async id => id === 'dictation' && voiceReady } });
+// No window is opened: the test sees only which page would have been shown.
+const opened = []; let cleanBrowser = 'Chrome'; service.sessions.accounts.openPage = async url => { opened.push(url); return cleanBrowser; };
 const launched = [];
 service.sessions.launch = async session => { launched.push({ account: session.account, home: session.home }); session.status = 'running'; session.process = { write() {}, resize() {}, kill() {} }; service.sessions.changed(session); };
 let browser, current;
@@ -48,9 +50,12 @@ try {
   const card = name => page.getByRole('article', { name });
   await card('Claude Code: Main account').getByText('Signed in · me@example.test · max').waitFor(); await card('Codex: Main account').getByText('Sign in again').first().waitFor();
   await page.getByRole('button', { name: 'Add a Claude Code account' }).click(); await page.getByLabel('Name').fill('Work'); await page.getByRole('button', { name: 'Add & sign in' }).click();
-  const work = card('Claude Code: Work'); await work.getByRole('link', { name: 'Open the page again' }).waitFor(); assert.equal(await work.getByRole('link').getAttribute('href'), 'https://signin.example.test/authorize?state=1'); await shot('sign-in');
-  await work.getByLabel('Only if the page shows a code').fill('code-1234'); await work.getByRole('button', { name: 'Send' }).click(); await work.getByText('Signed in · work@example.test · max').waitFor();
+  const work = card('Claude Code: Work'); await work.getByText('Finish signing in in the new Chrome window.').waitFor(); assert.deepEqual(opened, ['https://signin.example.test/authorize?state=1']); assert.equal(await work.getByRole('link').getAttribute('href'), 'https://signin.example.test/authorize?state=1'); await shot('sign-in');
+  await work.getByLabel('Paste the code the page shows').fill('code-1234'); await work.getByRole('button', { name: 'Send' }).click(); await work.getByText('Signed in · work@example.test · max').waitFor();
   assert.equal((await readdir(main)).length, 1, 'the usual account is untouched');
+  // Without a browser for a clean window the link is offered instead.
+  cleanBrowser = null; await card('Claude Code: Main account').getByRole('button', { name: /^Sign in/ }).click(); await card('Claude Code: Main account').getByText('Open the sign-in page yourself.').waitFor(); await shot('sign-in-link');
+  await card('Claude Code: Main account').getByRole('button', { name: 'Cancel' }).click(); await card('Claude Code: Main account').getByText('Open the sign-in page yourself.').waitFor({ state: 'detached' });
 
   // Limits come from a chat of that account.
   const id = service.sessions.accounts.list('claude')[1].id, later = Math.floor(Date.now() / 1000) + 7200;
@@ -68,7 +73,7 @@ try {
 
   // Voice: one click, visible progress, and the button is gone afterwards.
   service.voiceSetup.run = async job => { service.voiceSetup.show(job, 'Downloading the voice model…', 55); await new Promise(resolve => { finishVoice = resolve; }); voiceReady = true; };
-  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('button', { name: 'Speech', exact: true }).click(); const voice = page.locator('[data-voice=dictation]');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('button', { name: 'Speech', exact: true }).click(); await page.locator('.settings-speech').getByLabel('Agent for Talk').selectOption('claude'); await expect.poll(() => service.coordinator.agent).toBe('claude'); const voice = page.locator('[data-voice=dictation]');
   await voice.getByRole('button', { name: 'Set up' }).click(); await voice.getByText(/Downloading the voice model… 55%/).waitFor(); assert.equal(await page.locator('[data-voice=read-aloud]').getByRole('button', { name: 'Set up' }).isDisabled(), true); await shot('speech');
   finishVoice(); await voice.getByText('Ready', { exact: true }).waitFor(); assert.equal(await voice.getByRole('button').count(), 0);
   await page.getByRole('button', { name: 'What is missing', exact: true }).click(); await page.locator('[data-voice=read-aloud]').waitFor(); await page.locator('[data-setup=codex]').getByRole('button', { name: 'Sign in under Accounts' }).click(); await page.getByRole('heading', { name: 'Accounts', exact: true }).waitFor();

@@ -23,6 +23,7 @@ function findBash() {
   return git && [path.join(git, '../../usr/bin/bash.exe'), path.join(git, '../../../usr/bin/bash.exe')].map(file => path.resolve(file)).find(existsSync);
 }
 const bash = findBash();
+const hasTmux = (() => { try { execFileSync('tmux', ['-V'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const options = { timeout: 240_000, skip: !bash && 'bash is not available' };
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const until = async (check, message, ms = 60_000) => { for (const end = Date.now() + ms; ;) { const value = await check(); if (value) return value; if (Date.now() > end) assert.fail(message); await new Promise(resolve => setTimeout(resolve, 100)); } };
@@ -233,7 +234,8 @@ for (const agent of ['codex', 'opencode', 'antigravity', 'kimi']) test(`${agent}
     const id = await until(() => app.service.sessions.get(chat.id).nativeId, 'the conversation is known');
     if (agent === 'codex') await until(() => app.service.sessions.get(chat.id).unread, 'the finished turn is noticed');
     await app.restart(); app.service.remote.stillness = 1500; await app.request(`/sessions/${chat.id}/resume`, {});
-    await until(async () => (await app.service.sessions.read(chat.id)).screen.replace(/\n/g, '').includes(`resumed ${id}`), 'the same conversation continues');
+    // With tmux it never stopped, so its first line is still there; otherwise it is resumed.
+    await until(async () => { const { screen } = await app.service.sessions.read(chat.id), line = screen.replace(/\n/g, ''); return line.includes(`resumed ${id}`) || line.includes(`new ${id}`); }, 'the same conversation continues');
     app.service.sessions.input(chat.id, 'write second.txt river\r');
     await until(() => existsSync(path.join(app.project, 'second.txt')), 'and works on after a restart');
   } finally { await app.close(); }
@@ -330,7 +332,7 @@ test('a chat here starts only after the other computer was asked, and says when 
   try {
     const chat = await app.open(); assert.equal(chat.http, 201, chat.error); await app.screen(chat.id, 'READY new');
     const clone = path.join(app.home, chat.remote.dir);
-    await app.request(`/sessions/${chat.id}`, {}, 'DELETE'); await app.settled(chat.id);
+    await app.request(`/sessions/${chat.id}`, {}, 'DELETE'); await until(() => { const { endThere, ending } = app.service.sessions.get(chat.id); return !endThere && !ending; }, 'it ends there'); await app.settled(chat.id);
     const work = async (file, text) => { await writeFile(path.join(clone, file), text); };
     await work('night.txt', 'done\n');
     const first = await app.local(); assert.equal(first.http, 201, first.error);
@@ -379,6 +381,25 @@ test('a turn in progress there is neither committed nor disturbed', options, asy
     await writeFile(path.join(app.home, 'go'), '');
     await until(() => existsSync(path.join(app.project, 'half.txt')) && existsSync(path.join(clone, 'mine.txt')), 'both sides meet after the turn');
     assert.equal(await readFile(path.join(app.project, 'half.txt'), 'utf8'), 'half finished\n');
+  } finally { await app.close(); }
+});
+
+test('a closed chat ends there, at the latest when its computer is reached again', { ...options, skip: options.skip || (windows || !hasTmux) && 'tmux is not available' }, async () => {
+  const app = await fixture();
+  try {
+    const alive = id => { try { execFileSync('tmux', ['-S', path.join(app.home, 'mrmak/.run/tmux'), 'has-session', '-t', `=mrmak-${id}`], { stdio: 'pipe' }); return true; } catch { return false; } };
+    const item = id => app.service.sessions.get(id), close = id => app.request(`/sessions/${id}`, {}, 'DELETE');
+    const chat = await app.open(); assert.equal(chat.http, 201, chat.error); await app.screen(chat.id, 'READY new'); assert.equal(alive(chat.id), true);
+    assert.equal((await close(chat.id)).http, 200); await until(() => !alive(chat.id) && !item(chat.id).endThere, 'it ends there');
+    // Reopened right after closing, it waits for that end instead of being ended by it.
+    assert.equal((await app.request(`/sessions/${chat.id}/resume`, {})).http, 200); await app.screen(chat.id, 'READY'); await close(chat.id);
+    assert.equal((await app.request(`/sessions/${chat.id}/resume`, {})).http, 200); await until(() => alive(chat.id), 'it runs again'); await new Promise(resolve => setTimeout(resolve, 1500)); assert.equal(alive(chat.id), true);
+    // Closed without a connection: the service answers on, remembers it over a restart and ends it at the next contact.
+    await writeFile(path.join(app.home, 'offline'), ''); item(chat.id).process.kill('SIGKILL'); await until(() => !item(chat.id).process, 'the connection drops'); assert.equal(alive(chat.id), true);
+    assert.equal((await close(chat.id)).http, 200); await until(() => !item(chat.id).ending, 'the attempt is over', 40_000);
+    assert.equal(item(chat.id).endThere, true); assert.equal(alive(chat.id), true); assert.equal((await app.request('/bootstrap')).http, 200);
+    await app.restart(); assert.equal(item(chat.id).endThere, true);
+    await rm(path.join(app.home, 'offline')); await app.request('/remote/collect', {}); await until(() => !alive(chat.id) && !item(chat.id).endThere, 'it ends there now');
   } finally { await app.close(); }
 });
 
