@@ -18,6 +18,7 @@
 - Set up local dictation and Read aloud with one button under **Settings > Speech**. Bruny uses a suitable Python from this computer or fetches one for itself, and shows the progress.
 - Start with the chat. **Workspace** opens cards, reports and files in the same window, and **Chat** returns to the conversation with its draft. A second window is optional.
 - Give **Settings** its own tab in the main navigation, in place of a window over the chat. The chat keeps its draft behind it, and it works in narrow windows too.
+- Give the phone's **Settings** a page of its own too, in place of a panel over the chats. Back returns to the page or chat it was opened from, with its draft.
 - Move the Workspace and MCP pages into the one Settings view. MCP also shows the servers of the open chat's project.
 - Add **Settings > What is missing**: which agents, sign-ins and tools this and your other computers still need, with the official line to type. An installed app without its terminal program, such as Antigravity's, is named as such, and new installs appear without a restart.
 - Start every new chat with the defaults from Settings. Choosing something else once no longer changes them, and what was used last in a project no longer counts.

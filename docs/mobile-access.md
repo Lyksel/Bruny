@@ -340,7 +340,8 @@ recordings as a Markdown link to the saved file.
 Mobile saves its selected chat, app section, History choice and each chat's
 Conversation/Terminal mode on that phone. Reloading or reopening restores the
 saved chat and mode; Conversation remembers whether you were following the
-latest reply or reading history. Chats returns to the selected chat after
+latest reply or reading history. Phone settings is a page like the others; back, or a
+second tap on Settings, returns to the page or chat it was opened from. Chats returns to the selected chat after
 Workspace; Back to chats opens the list. Missing chats return to the list without
 selecting a different agent. Drafts remain per-chat, and desktop selection stays
 independent. Disconnect clears the saved mobile navigation state. Workspace independently remembers its selected card, each card's report tab,
