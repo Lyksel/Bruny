@@ -1,8 +1,9 @@
 import ContextUsage from './ContextUsage'
 import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, desktopState, openSettings, reportError, selectChat, sendEvent, showView as showSurface, useDesktop, windowAction } from './client'
-import type { AgentId, ChatSession, Effort, OpenAnswers, OpenQuestion } from './types'
+import type { AgentId, ChatSession, Effort, OpenAnswers, OpenQuestion, SettingsPage } from './types'
 import OpenQuestionDialog from './OpenQuestionDialog'
+import OpenElsewhere from './OpenElsewhere'
 import { RemoteNews, SyncNotice, SyncStatus } from './RemoteChat'
 import { readComputers, useComputers } from './useComputers'
 import { placeName, places, usualPlace } from '../lib/places'
@@ -32,6 +33,7 @@ import ConversationView from './Conversation'
 import TerminalView from './TerminalPane'
 
 const WorkspaceView = lazy(() => import('./WorkspaceView'))
+const ChatSettings = lazy(() => import('./ChatSettings'))
 // Events of other chats reach this window many times a second. Only the tabs change then.
 const Conversation = memo(ConversationView), TerminalPane = memo(TerminalView)
 
@@ -84,6 +86,7 @@ function NewChat({ close, openChat }: { close: () => void; openChat: (id: string
   if (question) return <OpenQuestionDialog question={question} busy={busy} cwd={cwd} open={id => { openChat(id); close() }} answer={given => void launch(null, { ...answers, ...given })} close={close} cancel={cancelQuestion} />
   return <div className="desk-scrim" onClick={close}><form className="desk-dialog new-chat-dialog" onClick={event => event.stopPropagation()} onSubmit={launch}>
     <div className="desk-dialog-heading"><h2>New chat</h2><button type="button" className="desk-icon" onClick={close} aria-label="Close"><Icon name="close" /></button></div>
+    <OpenElsewhere cwd={cwd} className="in-dialog" />
     <label className="new-chat-label" htmlFor="new-chat-name">What is it about?</label>
     <input id="new-chat-name" className="new-chat-name" autoFocus aria-label="Chat name, in English" placeholder="A short name, for example: Boss fight" value={name} onChange={event => setName(event.target.value)} maxLength={100} />
     <span className="new-chat-label">Which project?</span>
@@ -137,7 +140,7 @@ function History({ close, choose, resume }: { close: () => void; choose: (id: st
     {group && counts && <div className="history-group-bar" role="group" aria-label={`${group} project`}><span>{group} · {counts.open} open · {counts.history} in History</span>{confirmDelete ? <><span>Remove the project name from {counts.open + counts.history === 1 ? 'this chat' : `all ${counts.open + counts.history} chats`}? They stay in place.</span><button className="danger" onClick={() => deleteGroup(group)}>Remove project</button><button onClick={() => setConfirmDelete(false)}>Cancel</button></> : <button onClick={() => setConfirmDelete(true)}>Remove project…</button>}</div>}
     <div className="history-list">{items.map(item => <article key={item.id} className="history-item">
       <button className="history-open" onClick={() => open(item)} disabled={!!opening} title={`Open ${item.name} · ${chatActivityLabel(item)}`}><span className="history-agent" style={{ color: state.agents.find(agent => agent.id === item.agent)?.color }}><SessionLogo session={item} size={24} /></span><span><strong>{item.name}</strong><small>{item.group ? `${item.group} · ` : ''}{state.agents.find(agent => agent.id === item.agent)?.label} · {item.open ? 'Open' : item.endThere ? `Closes on ${placeName(item, state.settings.computers)} when it is reached` : item.stillOn ? `Still running, open on ${item.stillOn.join(', ')}` : new Date(item.updatedAt || item.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })} · {item.cwd.split(/[\\/]/).filter(Boolean).slice(-1)[0]}</small>{item.preview && <p>{item.preview}</p>}</span><Icon name={opening === item.id ? 'refresh' : 'arrow'} size={16} /></button>
-      {item.stillOn && <button className="desk-secondary history-end" aria-label={`End ${item.name} everywhere`} onClick={() => void endThere(item.id)}>End everywhere</button>}
+      {item.stillOn && <button className="desk-secondary history-end" aria-label={`Close ${item.name} everywhere`} onClick={() => void endThere(item.id)}>Close everywhere</button>}
       <button className={`desk-icon history-pin ${item.pinned ? 'active' : ''}`} aria-label={`${item.pinned ? 'Unpin' : 'Pin'} ${item.name}`} onClick={() => api(`/sessions/${item.id}`, { pinned: !item.pinned }, 'PATCH').catch(reportError)}><Icon name="pin" size={15} /></button>
     </article>)}{!items.length && <p className="desk-muted">{query ? 'No matching conversations.' : filter === 'pinned' ? 'Pin a conversation to keep it close at hand.' : 'Closed chats will be here when you need them.'}</p>}</div>
     <footer>Closing a tab puts it away on this device. Its conversation stays here.</footer>
@@ -190,19 +193,18 @@ export default function Chats() {
   const view: ChatView = session ? chatView(session) : 'terminal', sessionId = session?.id
   const showView = useCallback((value: ChatView, preferred = true) => { if (!sessionId) return; saveChatView(sessionId, value, preferred); setViewVersion(version => version + 1) }, [sessionId])
   const openTerminal = useCallback(() => showView('terminal', false), [showView])
-  const inWorkspace = state.view === 'workspace'
+  // Settings lies over the chat or Workspace, whichever was open, and returns to it.
+  const inSettings = !!state.settingsPage, inWorkspace = state.view === 'workspace' && !inSettings, covered = inWorkspace || inSettings
+  const showSettings = (page: SettingsPage) => { setSwitcher(false); setHistory(false); openSettings(page) }
   // Back in the chat, typing goes to it again.
-  const wasInWorkspace = useRef(false)
+  const wasCovered = useRef(false)
   useEffect(() => {
-    if (wasInWorkspace.current && !inWorkspace) document.querySelector<HTMLElement>('.conversation-composer textarea, .xterm-helper-textarea')?.focus()
-    wasInWorkspace.current = inWorkspace
-  }, [inWorkspace])
+    if (wasCovered.current && !covered) document.querySelector<HTMLElement>('.conversation-composer textarea, .xterm-helper-textarea')?.focus()
+    wasCovered.current = covered
+  }, [covered])
   const filtered = active.filter(item => `${item.name} ${item.agent} ${item.cwd} ${item.group || ''}`.normalize('NFC').toLowerCase().includes(query.normalize('NFC').toLowerCase()))
   const choose = (id: string) => { selectChat(id); showSurface('chat'); setSwitcher(false); setHistory(false) }
-  // A chat that another device still has open goes on there. Closing it here says so.
-  const [closedId, setClosedId] = useState(''), left = state.sessions.find(item => item.id === closedId && !item.open && item.stillOn)
-  const closeChat = (id: string) => { setClosedId(id); return api(`/sessions/${id}`, {}, 'DELETE').catch(reportError) }
-  const endEverywhere = (id: string) => api(`/sessions/${id}?everywhere=1`, {}, 'DELETE').then(() => setClosedId('')).catch(reportError)
+  const closeChat = (id: string) => api(`/sessions/${id}`, {}, 'DELETE').catch(reportError)
   // Marked unread while it is open, a chat keeps the mark until it is opened again.
   const [held, setHeld] = useState<string | null>(null)
   if (held && held !== session?.id) setHeld(null)
@@ -225,7 +227,7 @@ export default function Chats() {
     if (state.connected && shownId && view === 'conversation') sendEvent({ type: 'subscribe', id: shownId })
   }, [state.connected, shownId, view])
   useEffect(() => {
-    if (!state.connected || !session?.unread || held === session.id || history || switcher || newChat || inWorkspace) return
+    if (!state.connected || !session?.unread || held === session.id || history || switcher || newChat || covered) return
     let timer = 0
     const viewed = () => {
       clearTimeout(timer)
@@ -239,15 +241,17 @@ export default function Chats() {
     window.addEventListener('blur', viewed)
     document.addEventListener('visibilitychange', viewed)
     return () => { clearTimeout(timer); window.removeEventListener('focus', viewed); window.removeEventListener('blur', viewed); document.removeEventListener('visibilitychange', viewed) }
-  }, [state.connected, session?.id, session?.unread, session?.completionVersion, held, history, switcher, newChat, inWorkspace])
+  }, [state.connected, session?.id, session?.unread, session?.completionVersion, held, history, switcher, newChat, covered])
+  // Escape closes a question first and leaves Settings behind it open.
+  const asking = newChat || quitting || !!asked || !!placing
   useEffect(() => {
     document.title = 'Bruny — Chats'
     const shortcut = (event: KeyboardEvent) => {
       if (modKey(event) && event.shiftKey && event.code === 'KeyT') { event.preventDefault(); setNewChat(true) }
       if (modKey(event) && event.shiftKey && event.code === 'KeyP') { event.preventDefault(); showSurface('chat'); setSwitcher(value => !value) }
-      if (event.key === 'Escape') { setSwitcher(false); openSettings(null); setNewChat(false); setHistory(false); setAsked(null); setPlacing(null); setQuitting(false) }
+      if (event.key === 'Escape') { setSwitcher(false); if (!asking) openSettings(null); setNewChat(false); setHistory(false); setAsked(null); setPlacing(null); setQuitting(false) }
       if (modKey(event) && event.shiftKey && event.code === 'KeyH') { event.preventDefault(); showSurface('chat'); setHistory(value => !value) }
-      if (modKey(event) && event.shiftKey && event.code === 'KeyW' && session?.id) { event.preventDefault(); setClosedId(session.id); api(`/sessions/${session.id}`, {}, 'DELETE').catch(reportError) }
+      if (modKey(event) && event.shiftKey && event.code === 'KeyW' && session?.id) { event.preventDefault(); api(`/sessions/${session.id}`, {}, 'DELETE').catch(reportError) }
       const openChats = orderedChats(state.sessions)
       if (event.ctrlKey && event.code === 'Tab' && openChats.length) {
         event.preventDefault()
@@ -267,12 +271,12 @@ export default function Chats() {
     window.addEventListener('keydown', shortcut)
     window.addEventListener('mrmak-select-chat', menuSelect)
     return () => { window.removeEventListener('keydown', shortcut); window.removeEventListener('mrmak-select-chat', menuSelect) }
-  }, [state.sessions, session?.id])
+  }, [state.sessions, session?.id, asking])
   const localWork = active.filter(item => item.status === 'running' && item.activity === 'working' && !item.remote).length
   // One computer that cannot be reached is enough to say so; Settings shows which one.
   const computers = state.remote?.computers || [], missing = computers.filter(item => item.reachable === false)
   const connection = !state.connected ? 'Offline' : !computers.length ? 'Computers' : missing.length ? missing.length === computers.length ? 'Offline' : `${missing.length} offline` : 'Connected'
-  const calling = !!phones?.pending.length
+  const calling = !!phones?.pending.length, phoneWaits = calling && state.settingsPage !== 'phone'
 
   return <div className="chats-surface">
     <header className="chats-header">
@@ -282,17 +286,17 @@ export default function Chats() {
         <button className={`head-tool ${switcher ? 'active' : ''}`} onClick={() => { showSurface('chat'); setSwitcher(value => !value); setHistory(false) }} title={`Find a chat · ${shortcutLabel('Shift+P')}`} aria-label="Find a chat"><Icon name="search" size={18} /><span>Find</span></button>
         <button className={`head-tool history-button ${history ? 'active' : ''}`} onClick={() => { showSurface('chat'); setHistory(value => !value); setSwitcher(false) }} title={`Closed chats · ${shortcutLabel('Shift+H')}`}><Icon name="history" size={18} /><span>History</span></button>
         <i className="head-gap" />
-        <button className="head-tool head-connection" title={computers.length ? computers.map(item => `${item.name}: ${item.reachable === false ? 'not reachable' : item.reachable ? 'connected' : 'checking'}`).join('\n') : 'Run chats on another computer'} aria-label={`Computers: ${connection}`} onClick={() => openSettings('computers')}><Icon name="computer" size={18} />{!!computers.length && <i className={state.connected && !missing.length ? 'connected-dot' : 'disconnected-dot'} />}<span>{connection}</span></button>
+        <button className="head-tool head-connection" title={computers.length ? computers.map(item => `${item.name}: ${item.reachable === false ? 'not reachable' : item.reachable ? 'connected' : 'checking'}`).join('\n') : 'Run chats on another computer'} aria-label={`Computers: ${connection}`} onClick={() => showSettings('computers')}><Icon name="computer" size={18} />{!!computers.length && <i className={state.connected && !missing.length ? 'connected-dot' : 'disconnected-dot'} />}<span>{connection}</span></button>
         <VoiceDock />
         <button className={`head-tool head-workspace ${inWorkspace ? 'active' : ''}`} title={inWorkspace ? 'Back to the chat' : 'Cards, reports and files'} aria-label={inWorkspace ? 'Back to the chat' : 'Workspace'} onClick={() => { setSwitcher(false); setHistory(false); showSurface(inWorkspace ? 'chat' : 'workspace') }}><Icon name={inWorkspace ? 'chats' : 'home'} size={18} /><span>{inWorkspace ? 'Chat' : 'Workspace'}</span></button>
-        <button className={`head-tool ${state.settingsPage ? 'active' : ''}`} title={calling ? 'A phone wants to connect' : 'Settings'} aria-label="Settings" onClick={() => openSettings(calling ? 'phone' : 'chats')}><Icon name="settings" size={18} />{calling && <i className="head-alert" />}<span>Settings</span></button>
+        <button className={`head-tool ${inSettings ? 'active' : ''}`} title={phoneWaits ? 'A phone wants to connect' : inSettings ? `Back to ${state.view === 'workspace' ? 'Workspace' : 'the chat'}` : 'Settings'} aria-label="Settings" aria-current={inSettings ? 'page' : undefined} onClick={() => phoneWaits ? showSettings('phone') : inSettings ? openSettings(null) : showSettings('chats')}><Icon name="settings" size={18} />{calling && <i className="head-alert" />}<span>Settings</span></button>
         <button className="head-tool head-quit" title="Quit Bruny" onClick={() => setQuitting(true)}><Icon name="quit" size={18} /><span>Quit</span></button>
       </div>
     </header>
+    <OpenElsewhere />
     <div className="chats-stage">
-    <div className="chats-main" inert={inWorkspace}>
-    {left && <div className="chat-left" role="status"><span><strong>{left.name}</strong> is closed here and keeps running: still open on {left.stillOn!.join(', ')}.</span><button onClick={() => void endEverywhere(left.id)}>End everywhere</button><button className="desk-icon" aria-label="Dismiss" onClick={() => setClosedId('')}><Icon name="close" size={14} /></button></div>}
-    {active.length > 0 && <div className="chat-tabs-row"><ChatTabs items={active} selectedId={session?.id} agents={state.agents} groups={groups} collapsed={collapsed} groupColors={groupColors} historyCounts={historyCounts} choose={choose} close={closeChat} mark={markChat} toggleGroup={toggleGroup} collapseOthers={collapseOthers} setGroupColor={setGroupColor} add={addChat} adding={adding} projectSettings={() => openSettings('projects')} /></div>}
+    <div className="chats-main" inert={covered}>
+    {active.length > 0 && <div className="chat-tabs-row"><ChatTabs items={active} selectedId={session?.id} agents={state.agents} groups={groups} collapsed={collapsed} groupColors={groupColors} historyCounts={historyCounts} choose={choose} close={closeChat} mark={markChat} toggleGroup={toggleGroup} collapseOthers={collapseOthers} setGroupColor={setGroupColor} add={addChat} adding={adding} projectSettings={() => showSettings('projects')} /></div>}
     <div className="chat-body">
     {history && <History close={() => setHistory(false)} choose={choose} resume={id => resume(id)} />}
     {switcher && <div className="chat-switcher"><div className="switcher-search"><Icon name="search" size={16} /><input autoFocus placeholder="Find any chat…" value={query} onChange={event => setQuery(event.target.value)} /></div><div className="switcher-list">{filtered.map(item => <button key={item.id} onClick={() => choose(item.id)} className={session?.id === item.id ? 'selected' : ''}><span className="agent-letter" style={{ color: state.agents.find(a => a.id === item.agent)?.color }}><SessionLogo session={item} size={19} /></span><span><strong>{item.name}</strong><small>{item.group ? `${item.group} · ` : ''}{item.cwd}</small></span><span className="switcher-state">{chatActivityLabel(item)}</span></button>)}{!filtered.length && <p className="desk-muted">No matching chats.</p>}</div></div>}
@@ -304,10 +308,11 @@ export default function Chats() {
       <RemoteNews session={session} />
       <SyncNotice key={`sync-${session.id}`} session={session} />
       <footer className="chat-status">{attachmentNotice.id === session.id && attachmentNotice.text ? <span className="attachment-status" role="status"><Icon name="attach" size={12} /><span>{attachmentNotice.text}</span></span> : <><span className="status-model">{hasConversationView(session) ? <ModelMenu key={session.id} session={session} model={model} modelName={modelName} effort={effort} running={running} onOpenTerminal={openTerminal} /> : agent?.label}</span><SyncStatus session={session} /><ContextUsage session={session} connected={state.connected} /></>}</footer>
-    </> : <div className="chats-empty"><div className="empty-orbit"><Nose size={64} tone="black" /></div><h1>Hi, I am Bruny.</h1><p>Open a chat, pick a project and say what you need.<br />Chats of one project stay together.</p><button className="desk-primary" onClick={() => setNewChat(true)}><Icon name="plus" size={17} />Open your first chat</button><div className="empty-agent-names"><span>Claude</span><span>Codex</span><span>Antigravity</span><span>OpenCode</span><span>Kimi</span></div><small>Your CLI accounts. Your local files.</small><button className="setting-link" onClick={() => openSettings('setup')}>Is an agent missing?</button></div>}
+    </> : <div className="chats-empty"><div className="empty-orbit"><Nose size={64} tone="black" /></div><h1>Hi, I am Bruny.</h1><p>Open a chat, pick a project and say what you need.<br />Chats of one project stay together.</p><button className="desk-primary" onClick={() => setNewChat(true)}><Icon name="plus" size={17} />Open your first chat</button><div className="empty-agent-names"><span>Claude</span><span>Codex</span><span>Antigravity</span><span>OpenCode</span><span>Kimi</span></div><small>Your CLI accounts. Your local files.</small><button className="setting-link" onClick={() => showSettings('setup')}>Is an agent missing?</button></div>}
     </div>
     </div>
-    {inWorkspace && <div className="workspace-view workspace-root"><Suspense fallback={null}><WorkspaceView /></Suspense></div>}
+    {state.view === 'workspace' && <div className="workspace-view workspace-root" inert={inSettings}><Suspense fallback={null}><WorkspaceView /></Suspense></div>}
+    {state.settingsPage && <Suspense fallback={null}><ChatSettings page={state.settingsPage} close={() => openSettings(null)} /></Suspense>}
     </div>
     {newChat && <NewChat close={() => setNewChat(false)} openChat={choose} />}
     {quitting && <div className="desk-scrim" onClick={() => setQuitting(false)}><section className="desk-dialog quit-dialog" role="dialog" aria-modal="true" aria-label="Quit Bruny" onClick={event => event.stopPropagation()}>

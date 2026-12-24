@@ -57,13 +57,13 @@ const save = (file, value) => writeFile(file, typeof value === 'string' ? value 
 // How each CLI starts, takes a request and answers. `done` reads the end of a turn from a line.
 const KINDS = {
   claude: {
-    async prepare({ folder, instructions, server, effort }) {
+    async prepare({ folder, instructions, server, effort, model }) {
       const prompt = path.join(folder, 'instructions.md'), tools = path.join(folder, 'claude-tools.json');
       await save(prompt, instructions);
       // The token stays out of the process list: only the file, private to this user, has it.
       await save(tools, { mcpServers: { bruny: { type: 'http', url: server.url, headers: { Authorization: `Bearer ${server.token}` } } } });
       // No built-in tool, no other server, no project or personal settings and hooks.
-      return ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--system-prompt-file', prompt, '--strict-mcp-config', '--mcp-config', tools, '--tools=', '--setting-sources=', '--allowedTools=mcp__bruny__*', '--permission-mode', 'dontAsk', '--no-session-persistence', '--effort', effort];
+      return ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--system-prompt-file', prompt, '--strict-mcp-config', '--mcp-config', tools, '--tools=', '--setting-sources=', '--allowedTools=mcp__bruny__*', '--permission-mode', 'dontAsk', '--no-session-persistence', '--effort', effort, ...(model ? ['--model', model] : [])];
     },
     async request(prompt, images) {
       const pictures = await Promise.all(images.filter(file => TYPES[path.extname(file).toLowerCase()]).map(async file => ({ type: 'image', source: { type: 'base64', media_type: TYPES[path.extname(file).toLowerCase()], data: (await readFile(file)).toString('base64') } })));
@@ -72,14 +72,15 @@ const KINDS = {
     done: line => line.type !== 'result' ? null : line.is_error || line.subtype !== 'success' ? { error: String(line.result || line.errors?.[0] || line.subtype) } : { text: line.result },
   },
   antigravity: {
-    async prepare({ folder, images, server, effort, tools }) {
+    async prepare({ folder, images, server, effort, model, tools }) {
       const settings = path.join(folder, 'antigravity-settings.json');
       await mkdir(path.join(folder, '.agents'), { recursive: true });
       await save(path.join(folder, '.agents', 'mcp_config.json'), { mcpServers: { bruny: { serverUrl: server.url, headers: { Authorization: `Bearer ${server.token}` }, tools: Object.fromEntries(tools.map(item => [item.name, { eager: true }])) } } });
       // Session settings only; the person's own settings stay as they are. What is not
       // allowed here would ask, and nobody can answer in this mode, so it is refused.
       await save(settings, { agentMode: '', trustedWorkspaces: [folder], permissions: { allow: ['mcp(bruny/*)', `read_file(${images})`], ask: [], deny: ['command(*)', 'unsandboxed(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)'] } });
-      return ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--settings', settings, '--effort', effort];
+      // Its models carry their effort in the name (gemini-3.1-pro-high), so a chosen one decides it.
+      return ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--settings', settings, ...(model ? ['--model', model] : ['--effort', effort])];
     },
     // It has no option for instructions, so they lead the first request of a process.
     request: async (prompt, _images, first) => ({ event: 'user', message: { content: first ? `${first}\n\n${prompt}` : prompt } }),
@@ -88,8 +89,8 @@ const KINDS = {
 };
 
 export class StreamAgent {
-  constructor({ agent, repo, folder, images, instructions, effort, server, tools, env = childEnvironment(repo), find = commandPath, exited = () => {} }) {
-    Object.assign(this, { agent, repo, folder: path.resolve(folder), images, instructions, effort, server, tools, env, find, exited });
+  constructor({ agent, repo, folder, images, instructions, effort, model = null, server, tools, env = childEnvironment(repo), find = commandPath, exited = () => {} }) {
+    Object.assign(this, { agent, repo, folder: path.resolve(folder), images, instructions, effort, model, server, tools, env, find, exited });
     this.kind = KINDS[agent]; this.child = null; this.turning = null; this.fresh = true; this.errors = '';
   }
   async start() {

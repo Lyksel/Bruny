@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { api, useDesktop } from './client'
 import { useMobileAccess, type MobileState } from './useMobileAccess'
 import { Icon } from './Icons'
-import AlwaysOn from './AlwaysOn'
 import './mobile-access.css'
 
 interface Pairing { url: string; code: string; expires: number; qr: string }
 
+// AlwaysOn.tsx is not offered for now: its address is a second app with its own pairing on the phone.
 export default function PhoneSettings() {
   const [state, setState] = useMobileAccess()
-  return <><PhoneAccess base="/mobile" state={state} setState={setState} /><AlwaysOn /></>
+  return <PhoneAccess base="/mobile" state={state} setState={setState} />
 }
 
 /** Phones of one Bruny service: this one, or with `name` the one on another computer. */

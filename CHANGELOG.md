@@ -4,17 +4,20 @@
 
 - Meet **King**, formerly Talk to Bruny, with a crown at the top of Chats. King now starts chats on any of your computers and can do nearly everything you do by hand: History, tabs and groups, computers, accounts, project defaults, cards, files, settings, phone access and windows. Bruny's questions before a start come to you, not to King. Raising chat permissions, approving a phone and entering sign-in codes stay with you.
 - Keep several Claude Code and Codex accounts under **Settings > Accounts** and choose one for every new chat, for a project or as the default, on the phone too. The page shows how much of each limit is used, for Claude Code too without an open chat. Bruny never switches accounts by itself. See [Several accounts](docs/accounts.md).
-- Use the phone while your PC is off: **Settings > Phone** sets Bruny up on a Linux computer that stays on, with its own private address and pairing. See [Mobile access](docs/mobile-access.md#while-your-computer-is-off).
 - Show every chat that runs on a shared computer as a tab on all your devices, whichever one started it, also after a restart. Closing a tab closes it on that device only; the chat keeps running where it is still open, and the last device to close it ends it. **End everywhere** stops it at once. After a start only chats that still run come back; the others wait in History. Settings names chats in projects this computer does not have.
+- See chats that you closed here but that are still open on another device, before you start a new one: below the top bar and in **New chat**, with the device's name and **Close everywhere**. The line goes as soon as the chat is closed there.
 - Send Ctrl and Shift combinations such as Ctrl S from the phone's Terminal, with common ones in one tap.
 - Give the phone app a new look: sections at the bottom within thumb reach, status at a glance, the logo's colors, and an Android icon with shortcuts for New chat and Workspace.
 - Sign in to an account in a browser window of its own that remembers no account, so your usual browser no longer picks the one it is already signed in to. A chat with an account that is not signed in opens that window first.
 - See the usage limits of all accounts on the phone, above the chats and in its Settings.
 - Choose **Codex, Claude Code or Antigravity** for King, under **Settings > Speech** or in its panel.
+- Choose the **model** King uses, in King itself, from the list your agent offers. Bruny remembers it for each agent, and it applies from the next request.
+- Give King a new look: a calm panel with message bubbles, one message field with everything in reach, readable answers with lists and links, and examples to start from. A failed message returns to the field.
 - Fix a dead end after closing a chat whose other computer was not connected: an unexpected error no longer stops the whole service. The chat ends there at the next contact, and History says so until then. Codex and Kimi chats now end there at once, too.
 - Set up local dictation and Read aloud with one button under **Settings > Speech**. Bruny uses a suitable Python from this computer or fetches one for itself, and shows the progress.
 - Start with the chat. **Workspace** opens cards, reports and files in the same window, and **Chat** returns to the conversation with its draft. A second window is optional.
-- Move the Workspace and MCP pages into the one Settings dialog. MCP also shows the servers of the open chat's project.
+- Give **Settings** its own tab in the main navigation, in place of a window over the chat. The chat keeps its draft behind it, and it works in narrow windows too.
+- Move the Workspace and MCP pages into the one Settings view. MCP also shows the servers of the open chat's project.
 - Add **Settings > What is missing**: which agents, sign-ins and tools this and your other computers still need, with the official line to type. An installed app without its terminal program, such as Antigravity's, is named as such, and new installs appear without a restart.
 - Start every new chat with the defaults from Settings. Choosing something else once no longer changes them, and what was used last in a project no longer counts.
 - Ask **Where should it run?** after the plus of a project when there is more than one computer, on the phone too. The usual computer is chosen; Enter starts.

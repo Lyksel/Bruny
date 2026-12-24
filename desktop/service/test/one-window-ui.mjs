@@ -84,7 +84,7 @@ try {
   await page.keyboard.press('Control+Tab'); await page.locator('.workspace-view').waitFor({ state: 'detached' }); await page.getByText('The other chat').waitFor();
 
   // Settings: MCP follows the open chat, Workspace has its own page, and setup says what is missing.
-  const dialog = page.getByRole('dialog', { name: 'Settings' }), section = name => dialog.locator('nav').getByRole('button', { name, exact: true }).click();
+  const dialog = page.getByRole('region', { name: 'Settings', exact: true }), section = name => dialog.locator('nav').getByRole('button', { name, exact: true }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click(); await section('MCP');
   await dialog.getByRole('heading', { name: 'bruny-tools' }).waitFor(); assert.equal(await dialog.getByRole('heading', { name: 'game-tools' }).count(), 0); await shot('settings-mcp');
   await page.keyboard.press('Escape'); await page.locator('[data-chat-tab="game"] .chat-tab-select').click(); await page.getByRole('button', { name: 'Settings', exact: true }).click(); await section('MCP');
@@ -97,6 +97,39 @@ try {
   await section('What is missing'); await dialog.locator('[data-setup=antigravity][data-state=missing]').getByText('irm https://example.test/install.ps1 | iex').waitFor();
   assert.deepEqual(await dialog.locator('.setup-item[data-setup]').evaluateAll(items => items.map(item => item.dataset.setup)), ['antigravity', 'codex', 'claude']); await shot('settings-missing');
   await page.keyboard.press('Escape');
+
+  // Settings is a tab: it fills the space below the header, and returns to what was open before.
+  const tab = page.getByRole('button', { name: 'Settings', exact: true }), settings = page.locator('.settings-dialog'), gone = () => settings.waitFor({ state: 'detached' });
+  await composer.fill('Kept behind Settings'); const kept = await composer.elementHandle();
+  await tab.click(); await settings.waitFor(); await expect(tab).toHaveAttribute('aria-current', 'page');
+  assert.equal(await page.locator('.desk-scrim, [aria-modal=true]').count(), 0, 'no window over the interface'); assert.equal(await page.locator('.chats-main').evaluate(element => element.inert), true);
+  const below = async () => { const [head, box, size] = [await page.locator('.chats-header').boundingBox(), await settings.boundingBox(), page.viewportSize()]; assert.deepEqual([box.x, Math.round(box.y), box.width, Math.round(box.y + box.height)], [0, Math.round(head.y + head.height), size.width, size.height]); };
+  await below(); await shot('settings-tab');
+  await page.getByRole('button', { name: 'New chat', exact: true }).click(); await page.locator('.new-chat-dialog').waitFor(); await page.keyboard.press('Escape'); await page.locator('.new-chat-dialog').waitFor({ state: 'detached' }); assert.equal(await settings.count(), 1, 'Escape closes the question first');
+  await tab.click(); await gone(); await expect(composer).toBeFocused(); assert.equal(await composer.inputValue(), 'Kept behind Settings'); assert.equal(await kept.evaluate(element => element.isConnected), true);
+  await open.click(); await page.locator('.workspace-view').waitFor(); await tab.click(); await settings.waitFor(); await expect(back).not.toHaveClass(/active/);
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click(); await gone(); assert.equal(await page.locator('.workspace-view').evaluate(element => element.inert), false, 'back in Workspace');
+  await tab.click(); await back.click(); await gone(); await expect(page.locator('.workspace-view')).toBeVisible(); await back.click();
+  // History and Find lie above the chat, so they leave with it, and both leave Settings.
+  await page.getByRole('button', { name: 'History', exact: true }).click(); await page.locator('.chat-history').waitFor(); await tab.click(); await settings.waitFor(); assert.equal(await page.locator('.chat-history').count(), 0);
+  await page.getByRole('button', { name: 'Find a chat', exact: true }).click(); await gone(); await page.locator('.chat-switcher').waitFor(); await page.keyboard.press('Escape');
+  await tab.click(); await page.keyboard.press('Control+Tab'); await gone(); await page.keyboard.press('Control+Tab');
+  await tab.click(); await call('/preview/show', { path: path.join(repo, 'knowledge/notes.md') }); await gone(); await page.locator('.file-preview').waitFor(); await back.click();
+  // Every section opens and fits, also in a narrow or low window.
+  for (const size of [{ width: 360, height: 640 }, { width: 420, height: 800 }, { width: 700, height: 420 }, { width: 1100, height: 780 }]) {
+    await page.setViewportSize(size); await tab.click(); await below(); const names = await settings.locator('nav button').allTextContents(); assert.equal(names.length, 11);
+    for (const name of names) {
+      await section(name); const current = settings.locator('nav [aria-current=page]'); await expect(current).toHaveText(name); await expect(current).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => settings.locator('.settings-scroll').evaluate(element => element.childElementCount > 0 && element.scrollWidth <= element.clientWidth), `${name} fits ${size.width}x${size.height}`).toBe(true);
+      await shot(`settings-${size.width}-${name.toLowerCase().replaceAll(' ', '-')}`);
+    }
+    await tab.click(); await gone();
+  }
+  // The Workspace window keeps its rail beside Settings.
+  const own = await context.newPage(); own.on('pageerror', error => errors.push(error.message)); await own.setViewportSize({ width: 900, height: 640 }); await own.goto(service.urls.workspace);
+  const ownTab = own.getByRole('button', { name: 'Settings', exact: true }); await ownTab.click(); await own.locator('.settings-dialog').waitFor(); await expect(ownTab).toHaveAttribute('aria-current', 'page'); await own.screenshot({ path: path.join(base, 'own-window-settings.png') });
+  await own.getByRole('button', { name: 'Toggle files', exact: true }).click(); await own.locator('.settings-dialog').waitFor({ state: 'detached' }); await own.locator('.files-panel').waitFor();
+  await ownTab.click(); await own.locator('.files-panel').waitFor({ state: 'detached' }); await ownTab.click(); await own.locator('.files-panel').waitFor(); await own.close(); await page.bringToFront();
 
   // The narrow window the app opens with.
   await page.setViewportSize({ width: 420, height: 800 }); await open.click(); await page.locator('.workspace-view').waitFor(); await page.waitForTimeout(300); await shot('narrow-workspace');

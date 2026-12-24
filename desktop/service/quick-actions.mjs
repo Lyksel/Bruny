@@ -81,9 +81,9 @@ export class QuickActions {
     if (match && !/новый|new|создай/iu.test(match[1])) {
       const subject = match[1];
       const { chat, card } = resolve(subject);
-      if (chat) return async () => { await call('focus_chat', { id: chat.id }); return `Opened the chat "${chat.name}".`; };
-      if (/^(?:workspace|воркспейс|рабочее пространство)$/iu.test(subject)) return async () => { await call('show_workspace', {}); return 'Workspace is open.'; };
-      if (card) return async () => { await call('show_workspace', { entityId: card.id }); return `Opened the card "${card.title}".`; };
+      if (chat) return async () => { const { note } = await call('focus_chat', { id: chat.id }); return note || `Opened the chat "${chat.name}".`; };
+      if (/^(?:workspace|воркспейс|рабочее пространство)$/iu.test(subject)) return async () => { const { note } = await call('show_workspace', {}); return note || 'Workspace is open.'; };
+      if (card) return async () => { const { note } = await call('show_workspace', { entityId: card.id }); return note || `Opened the card "${card.title}".`; };
     }
     match = /^(?:прочитай|прочти|что в|read|summarize)\s+(.+)$/iu.exec(text);
     if (match) { const { card } = resolve(match[1]); return card ? async () => { const value = await call('read_workspace', { entityId: card.id }); return `${value.title}\n${value.description || ''}\n\n${value.text.slice(0, 4000)}${value.note ? '\n' + value.note : ''}`; } : null; }

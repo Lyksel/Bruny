@@ -131,20 +131,14 @@ try {
   await page.getByRole('button', { name: 'Computers: Offline' }).click(); await page.locator('.settings-dialog').getByRole('article', { name: 'Mini server' }).getByText(/not reachable/).waitFor(); await shot('chats-settings');
   await page.locator('.settings-dialog').getByRole('button', { name: 'Remove' }).click(); await page.getByRole('alertdialog', { name: 'Remove Mini server' }).getByRole('button', { name: 'Remove' }).click();
   await page.locator('.settings-dialog').getByText('Add a computer').waitFor(); await page.getByRole('button', { name: 'Computers: Computers' }).waitFor();
-  // Bruny on a computer that stays on, with its own phones. The setup itself is in shared-chats.test.mjs.
-  reachable = true; const server = await page.evaluate(async token => (await fetch('/api/computers', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Mini server', host: 'miniserver', user: 'owner' }) })).json(), service.token);
+  // The phone is paired with this computer only; a saved computer is not offered for it.
+  reachable = true; await page.evaluate(async token => (await fetch('/api/computers', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Mini server', host: 'miniserver', user: 'owner' }) })).json(), service.token);
   remote.seen.set('owner@miniserver', { closed: [], chats: [{ id: 'x', dir: 'mrmak/other', name: 'Level idea', project: 'Other game', agent: 'claude' }] });
-  const phones = { enabled: true, origin: 'https://mini.tail1234.ts.net:8443', error: '', devices: [], pending: [] }, asked = []; let installed = false;
-  const state = () => ({ computer: server.id, name: 'Mini server', step: null, installed, ...(installed && { running: true, update: false, mobile: structuredClone(phones) }) });
-  Object.assign(service.alwaysOn, { status: async () => state(), install: async id => { asked.push(id); service.alwaysOn.changed({ step: 'Copying Bruny…' }); await new Promise(resolve => setTimeout(resolve, 900)); installed = true; service.alwaysOn.changed({ step: null }); return state(); },
-    mobile: async action => { if (action === 'pair') { setTimeout(() => phones.pending.push({ id: 'p', name: 'My phone', code: '123456', expires: Date.now() + 60000 }), 500); return { url: `${phones.origin}/mobile/#pair=x`, code: '12345678', expires: Date.now() + 300000, qr: 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=' }; } if (action === 'approve') { phones.pending = []; phones.devices = [{ id: 'd', name: 'My phone', connected: true, lastSeen: null }]; } return structuredClone(phones); } });
   await page.goto(service.urls.chats); await page.getByRole('button', { name: /^Settings/ }).first().click(); await page.locator('.settings-dialog nav').getByRole('button', { name: 'Computers' }).click();
   await page.locator('.settings-dialog').getByText('Level idea').waitFor(); await shot('others');
-  await page.locator('.settings-dialog nav').getByRole('button', { name: 'Phone' }).click(); const stays = page.getByRole('region', { name: 'When this computer is off' });
-  await stays.scrollIntoViewIfNeeded(); await shot('always-on-before'); await stays.getByRole('button', { name: 'Set up on Mini server' }).click(); await stays.getByText('Copying Bruny…').waitFor();
-  await stays.getByRole('button', { name: 'Connect another phone' }).click(); assert.deepEqual(asked, [server.id]); await stays.getByText('My phone wants to connect').waitFor(); await stays.getByText('123456').waitFor(); await shot('always-on-confirm');
-  await stays.getByRole('button', { name: 'Connect phone', exact: true }).click(); await stays.getByText('Connected now').waitFor(); await stays.scrollIntoViewIfNeeded(); await shot('always-on');
-  await stays.getByRole('button', { name: 'Remove Bruny from Mini server' }).click(); await stays.getByRole('alertdialog').getByRole('button', { name: 'Keep' }).click();
+  await page.locator('.settings-dialog nav').getByRole('button', { name: 'Phone' }).click();
+  const phoneSettings = page.locator('.settings-dialog .mobile-access'); await phoneSettings.getByRole('button', { name: 'Enable & show QR code' }).waitFor(); await shot('phone');
+  assert.equal(await phoneSettings.count(), 1); assert.equal(await page.locator('.settings-dialog').getByText(/Mini server|When this computer is off/).count(), 0);
   assert.deepEqual(errors, []);
   console.log(`Remote chat UI passed. Screenshots: ${repo}`);
 } finally { await browser?.close(); await service.close(); }

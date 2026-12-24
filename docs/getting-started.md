@@ -100,9 +100,10 @@ The Help button opens a quick guide without creating a new chat.
 
 Copy `.env.example` to `.env` and add your own `OPENAI_API_KEY` to enable the
 OpenAI Live connection. Never commit that file. Sign in to Codex,
-Claude Code or Antigravity for the coordinator and choose it under **Settings >
-Speech**. Its model follows that agent's configuration; for Codex an optional
-`MRMAK_COORDINATOR_MODEL` overrides it. Model access depends on your account.
+Claude Code or Antigravity for the coordinator. Choose the agent, its model and its
+reasoning in King, with the button beside the microphone. **Default** follows that
+agent's configuration; for Codex an optional `MRMAK_COORDINATOR_MODEL` sets the
+default. Model access depends on your account.
 
 **King**, the crown in Chats, takes typed and spoken requests. King can do nearly everything
 you do by hand in Bruny, such as starting a chat on another computer, and hands larger

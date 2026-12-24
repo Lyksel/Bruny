@@ -122,8 +122,6 @@ to see it at full size. Sample conversations shown.*
   access, scan the QR code and confirm the matching code on the desktop.
 - **Pick up where you left off.** Pair once, then reopen the same phone shortcut.
   Phone and desktop can show different chats while sharing the conversation.
-- **Leave the PC off.** Bruny can also run on a [Linux computer that stays on](docs/mobile-access.md#while-your-computer-is-off);
-  the phone then reaches the chats there directly.
 - **Speak a draft.** Tap the microphone, record your message and stop to
   transcribe it. Review the text before pressing Send.
 - **Review the result.** Enlarge shared images, play videos, or reopen a report
@@ -336,7 +334,7 @@ for you: type or say what should happen, such as starting a chat on another comp
 Voice is optional: OpenAI Live supplies the voice connection over API, and the
 coordinator uses your signed-in Codex, Claude Code or Antigravity CLI, as chosen
 under **Settings > Speech**. Voice API usage is billed separately from a CLI
-subscription. With Codex the coordinator uses your Codex model configuration unless you set `MRMAK_COORDINATOR_MODEL` in `.env`.
+subscription. You choose its model in King; **Default** uses the agent's own configuration, or for Codex `MRMAK_COORDINATOR_MODEL` in `.env`.
 
 fal.ai, Higgsfield and other providers are optional and use your own accounts.
 MCP configuration starts empty. **Settings > MCP** shows where connections are

@@ -77,11 +77,11 @@ try {
   assert.ok(!writes.includes('\r'));
   await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.locator('.settings-dialog nav').getByRole('button', { name: 'Phone' }).click();
   await expect(page.getByRole('heading', { name: 'Phone', exact: true })).toBeVisible();
-  // The window opens from the header, but belongs to the whole Chats window.
+  // Settings fills the window below the header.
   const before = page.viewportSize();
   for (const size of [{ width: 389, height: 846 }, { width: 520, height: 600 }, { width: 1000, height: 760 }]) {
     await page.setViewportSize(size);
-    const box = await page.getByRole('dialog', { name: 'Settings' }).boundingBox();
+    const box = await page.getByRole('region', { name: 'Settings', exact: true }).boundingBox();
     assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height, `Phone settings fit ${size.width}x${size.height}: ${JSON.stringify(box)}`);
   }
   if (before) await page.setViewportSize(before);

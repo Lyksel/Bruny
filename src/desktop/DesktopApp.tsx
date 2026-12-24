@@ -34,7 +34,7 @@ export default function DesktopApp() {
   if (!ready) return <div className="desktop-boot"><Nose size={70} /><h1>Bruny</h1><p>{error || (surface === 'chats' ? 'Opening your chats…' : 'Opening your workspace…')}</p>{error && <button className="desk-secondary" onClick={() => startDesktop()}>Reconnect</button>}</div>
   return <div className={`desktop-root ${surface}-root`}>
     <Suspense fallback={<div className="desktop-boot"><Nose size={50} /></div>}>{surface === 'chats' ? <Chats /> : <WorkspaceView />}</Suspense>
-    {settingsPage && <Suspense fallback={null}><ChatSettings page={settingsPage} close={() => openSettings(null)} /></Suspense>}
+    {surface !== 'chats' && settingsPage && <Suspense fallback={null}><ChatSettings page={settingsPage} close={() => openSettings(null)} /></Suspense>}
     {error && <div className="desktop-error" role="alert"><span>{error}</span><button onClick={dismissError} aria-label="Dismiss error"><Icon name="close" size={16} /></button></div>}
     {!connected && <div className="desktop-offline">Reconnecting to the local service…</div>}
     {surface !== 'chats' && <VoiceDock />}

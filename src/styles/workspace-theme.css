@@ -78,13 +78,6 @@ html[data-workspace-theme] .desk-icon{color:var(--text-dim)!important}
 html[data-workspace-theme] .desk-icon:hover{color:var(--pink)!important;background:var(--pink-dim)}
 html[data-workspace-theme] .desktop-root input{border-color:var(--hairline-strong)}
 
-html[data-workspace-theme] .voice-panel{background:var(--surface-solid);border-color:var(--hairline-strong);box-shadow:var(--shadow-2);color:var(--text)}
-html[data-workspace-theme] :is(.voice-panel h2,.voice-welcome p,.caption,.activity-item strong){color:var(--text)}
-html[data-workspace-theme] :is(.voice-welcome>span,.caption.user,.caption>span,.activity-item small,.activity-item time,.voice-settings,.voice-tabs>button,.voice-working,.previous-voice){color:var(--text-dim)}
-html[data-workspace-theme] :is(.voice-settings select,.voice-compose button){background:var(--surface-2);color:var(--pink);border-color:var(--hairline-strong)}
-html[data-workspace-theme] :is(.voice-panel header,.voice-settings,.voice-compose,.voice-tabs,.mak-exchange,.activity-item){border-color:var(--hairline)}
-html[data-workspace-theme] .voice-tabs>button.selected{color:var(--pink);border-color:var(--pink)}
-html[data-workspace-theme] .voice-caption-toggle{color:var(--pink)!important;background:var(--surface-solid);border-color:var(--hairline-strong)}
 html[data-workspace-theme] .desktop-error{background:var(--surface-solid);color:var(--red);border-color:var(--red)}
 
 /* Semantic surfaces cover both independent windows and every named palette. */
@@ -97,8 +90,6 @@ html[data-workspace-theme] .home .entity-card{background:var(--surface-solid)}
 .chats-header .browser-settings{z-index:40;align-self:center;margin-right:4px}
 .chats-header .browser-settings>summary{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:transparent}
 .chats-header .browser-settings-panel{max-height:calc(100dvh - 65px);overflow-y:auto}
-.chats-root .voice-dock.chats{right:153px}
-@media(max-width:400px){.chats-root .voice-dock.chats{right:149px}}
 html[data-workspace-theme] .desktop-root :is(button,input,select,textarea,summary):focus-visible{outline:2px solid var(--pink);outline-offset:2px}
 html[data-workspace-theme] .desktop-root ::selection{background:var(--pink-dim);color:var(--text-bright)}
 html[data-workspace-theme] .desktop-root .conversation-send{color:var(--on-accent)}

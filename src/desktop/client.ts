@@ -122,10 +122,11 @@ const restoreRoute = () => {
 }
 export function showView(view: 'chat' | 'workspace') {
   if (surface !== 'chats') { if (view === 'chat') void windowAction('chats'); return }
-  if (view === state.view) return
+  if (view === state.view && !state.settingsPage) return
   if (view === 'workspace') restoreRoute()
-  update({ view })
+  update({ view, settingsPage: null })
 }
+/** Settings is a view of its own over the chat or Workspace; null returns to what was open before. */
 export const openSettings = (settingsPage: SettingsPage | null) => update({ settingsPage })
 export const keepOnTop = (onTop: boolean) => { update({ onTop }); void windowAction('chats', 'pin', onTop) }
 export const windowAction = (window: 'workspace' | 'chats', action = 'show', value?: boolean) => api('/window', { window, action, value }).catch(reportError)
@@ -170,10 +171,10 @@ function connect() {
     if (event.type === 'notice' && event.notice) update({ notices: [...state.notices, event.notice].slice(-100) })
     if (event.type === 'voice-owner') update({ voice: { ...state.voice, owner: event.owner || null } })
     if (event.type === 'navigate') {
-      if (event.sessionId) { selectChat(event.sessionId); if (surface === 'chats') update({ view: 'chat' }) }
+      if (event.sessionId) { selectChat(event.sessionId); if (surface === 'chats') showView('chat') }
       if (event.window === 'workspace') {
         if (event.route !== undefined) { routeRestored = true; setPreview(null); location.hash = event.route || '' }
-        if (surface === 'chats') showView('workspace')
+        if (surface === 'chats') showView('workspace'); else openSettings(null)
         if (event.preview) setPreview(event.preview)
       }
     }

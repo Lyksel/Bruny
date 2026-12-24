@@ -1,4 +1,5 @@
 import { credentialFile } from './context.mjs';
+import { validCoordinatorModel } from './coordinator-models.mjs';
 import { workerEfforts } from './effort.mjs';
 
 // What a person can do by hand in Bruny, for King. Each action takes the same route as
@@ -53,7 +54,7 @@ const settingChoices = {
   chatTheme: str('Theme of Chats: dark, light or system, or another one named in the settings'), workspaceTheme: str('Theme of Workspace'),
   systemEvents: oneOf(['full', 'compact', 'hidden']), handoffAt: { type: 'integer', minimum: 0, maximum: 95, description: 'Suggest a fresh chat at this context share, 30 to 95; 0 is off' },
   autoPull: flag('Pull new commits before a new chat'), autoCommitProjects: { type: 'array', items: str('Project folder'), description: 'The complete list of projects whose changes are always committed first' },
-  coordinatorAgent: oneOf(['codex', 'claude', 'antigravity'], 'The agent behind King'), coordinatorEffort: oneOf(['medium', 'high']), voiceName: oneOf(['cedar', 'marin']),
+  coordinatorAgent: oneOf(['codex', 'claude', 'antigravity'], 'The agent behind King'), coordinatorEffort: oneOf(['medium', 'high']), coordinatorModel: str('The model behind King, for coordinatorAgent or the current agent: an ID from list_king_models, or default'), voiceName: oneOf(['cedar', 'marin']),
   winKey: flag('The keyboard shortcut that brings the windows back'),
 };
 
@@ -148,10 +149,17 @@ const actions = {
   folder_sizes: ['Read what takes up space in a folder.', { path: str('Absolute folder') }, ['path'], (args, { api }) => api('GET', `/files/map${query(args)}`)],
   chat_files: ['List the files the agent of a chat read and wrote.', chat, ['id'], (args, { api }) => api('GET', `/files/activity${query(args)}`)],
 
+  list_king_models: ['List the models the agent behind King offers.', { agent: oneOf(['codex', 'claude', 'antigravity'], 'Omit for the current agent') }, [],
+    (args, { api }) => api('GET', `/coordinator/models${query(args)}`)],
   update_settings: ['Change settings of Bruny. Give only what the user wants changed; get_app_settings shows the current values.', settingChoices, [],
-    async ({ winKey, computer, ...args }, { api, settings }) => {
+    async ({ winKey, computer, coordinatorModel, ...args }, { api, settings, kingAgent }) => {
       if (args.defaultBypass === true && settings().defaultBypass !== true) fail('Only the user can turn on bypass, in Settings.');
       if (computer) args.defaultPlace = computerId(computer, settings().computers);
+      if (coordinatorModel) {
+        if (!validCoordinatorModel(coordinatorModel)) fail('Choose a model from list_king_models.');
+        const agent = args.coordinatorAgent || kingAgent(), { [agent]: _before, ...others } = settings().coordinatorModels || {};
+        args.coordinatorModels = coordinatorModel === 'default' ? others : { ...others, [agent]: coordinatorModel };
+      }
       if (typeof winKey === 'boolean') await api('POST', '/native/settings', { winKey });
       const saved = Object.keys(args).length ? await api('POST', '/settings', args) : settings();
       const refused = Object.keys(args).filter(name => JSON.stringify(saved[name]) !== JSON.stringify(args[name]));

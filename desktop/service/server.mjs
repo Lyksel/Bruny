@@ -11,6 +11,7 @@ import { AlwaysOn, clonedProjects } from './always-on.mjs';
 import { Coordinator, openChatArguments } from './coordinator.mjs';
 import { checkedAnswers, computerId, kingAction, typingActions } from './king-actions.mjs';
 import { coordinatorAgents } from './coordinator-agents.mjs';
+import { coordinatorModels, listCoordinatorModels } from './coordinator-models.mjs';
 import { Files, serveFile } from './files.mjs';
 import { copyFiles, importFile, dragFiles, moveFile, recyclePath, MAX_FILE_BYTES } from './file-transfers.mjs';
 import { AGENTS, childEnvironment, inventory } from './agents.mjs';
@@ -31,6 +32,7 @@ import { KnowledgeManager, MarkdownKnowledgeProvider } from './knowledge/provide
 import { IntegrationManager } from './integrations/manager.mjs';
 import { MobileDictation } from './mobile-dictation.mjs';
 import { MobileGateway } from './mobile.mjs';
+import { MobileKing } from './mobile-king.mjs';
 import { ConversationTranscripts } from './mobile-transcript.mjs';
 import { ConversationMedia } from './conversation-media.mjs';
 import { projectKey, recentProjects } from './recent-projects.mjs';
@@ -76,6 +78,8 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   const settingsPath = path.join(stateDir, 'settings.json');
   const savedSettings = await readJson(settingsPath, null);
   let settings = { defaultAgent: 'codex', defaultBypass: false, defaultEffort: defaultWorkerEffort, coordinatorModel: environment.MRMAK_COORDINATOR_MODEL?.trim() || null, terminalFontSize: 13, terminalAppearance: 'original', workspaceTheme: 'dark', coordinatorEffort: 'medium', voiceName: 'cedar', voiceStyle: defaultVoiceStyle, handoffAfter: 40, handoffAt: savedSettings?.handoffAfter === 0 ? 0 : 70, groupTabsByProject: false, autoGroupTabs: true, projectOrder: [], systemEvents: 'compact', ...savedSettings };
+  // From .env at every start; a saved copy would hide a later change there.
+  settings.coordinatorModel = environment.MRMAK_COORDINATOR_MODEL?.trim() || null;
   // Until now one computer could be set up; it becomes the first of the list.
   if (settings.remote) {
     const { host, user, default: preferred } = settings.remote;
@@ -313,7 +317,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   };
   // King takes the same routes as the buttons in the window.
   const kingContext = {
-    settings: () => settings,
+    settings: () => settings, kingAgent: () => coordinator.agent,
     api: async (method, route, data) => {
       const response = await fetch(`${origin}/api${route}`, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(method !== 'GET' && { body: JSON.stringify(data || {}) }) });
       const value = await response.json();
@@ -367,7 +371,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         case 'read_context': return knowledge.read(args.path, args.offset);
         case 'list_skills': return knowledge.skills(args.query || '');
         case 'list_mcp': return mcp.list();
-        case 'get_app_settings': return { settings, voice: settings.voiceName, style: settings.voiceStyle, agent: coordinator.label, model: coordinator.agent === 'codex' && coordinator.model || `${coordinator.label} default`, effort: settings.coordinatorEffort, billing: `${coordinator.label} sign-in for the coordinator; OpenAI API for voice` };
+        case 'get_app_settings': return { settings, voice: settings.voiceName, style: settings.voiceStyle, agent: coordinator.label, model: coordinator.model || `${coordinator.label} default`, effort: settings.coordinatorEffort, billing: `${coordinator.label} sign-in for the coordinator; OpenAI API for voice` };
         case 'update_voice': {
           if (typeof args.style === 'string' && args.style.trim()) settings.voiceStyle = args.style.trim().slice(0, 1800);
           if (['cedar', 'marin'].includes(args.voice)) settings.voiceName = args.voice;
@@ -389,6 +393,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
     if (images.length) return coordinator.ask({ ...data, images });
     return await quick.ask(data) || coordinator.ask({ ...data, images });
   };
+  const mobileKing = new MobileKing({ coordinator, quick, ask: askMak, gateway: () => mobile, services: { settings: () => settings, startChat, resumeChat, closeChat, onPhone: id => sessions.onPhone(id), uploadedImages: paths => attachments.coordinatorImages(paths) } });
   coordinator.on('state', state => broadcast('coordinator-state', { state }));
   coordinator.on('result', operation => broadcast('coordinator-result', { operation }));
   coordinator.on('error-detail', error => broadcast('service-error', { error }));
@@ -599,6 +604,8 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           if (isThemePreference(data.chatTheme)) settings.chatTheme = data.chatTheme;
           if (['medium', 'high'].includes(data.coordinatorEffort)) settings.coordinatorEffort = data.coordinatorEffort;
           if (coordinatorAgents.includes(data.coordinatorAgent)) settings.coordinatorAgent = data.coordinatorAgent;
+          // The complete choice per agent; an agent without one uses its own default.
+          if (data.coordinatorModels && typeof data.coordinatorModels === 'object') settings.coordinatorModels = coordinatorModels(data.coordinatorModels);
           if (['cedar', 'marin'].includes(data.voiceName)) settings.voiceName = data.voiceName;
           if (data.groupColors && typeof data.groupColors === 'object' && !Array.isArray(data.groupColors)) settings.groupColors = Object.fromEntries(Object.entries(data.groupColors).filter(([name, value]) => name.length <= 60 && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)).slice(0, 200).map(([name, value]) => [name, value.toLowerCase()]));
           if (Array.isArray(data.collapsedGroups)) settings.collapsedGroups = [...new Set(data.collapsedGroups.filter(item => typeof item === 'string' && item.length <= 60))].slice(0, 200);
@@ -741,6 +748,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           native({ type: 'reveal', path: file }); return json(response, 200, { requested: true });
         }
         if (method === 'POST' && url.pathname === '/api/coordinator') return json(response, 200, await askMak(data));
+        if (method === 'GET' && url.pathname === '/api/coordinator/models') return json(response, 200, { models: await listCoordinatorModels(url.searchParams.get('agent') || coordinator.agent, { repo, fresh: url.searchParams.get('fresh') === '1' }) });
         if (method === 'POST' && url.pathname === '/api/coordinator/prepare') { await coordinator.start(); return json(response, 200, { ready: true, agent: coordinator.agent, model: coordinator.model }); }
         if (method === 'POST' && url.pathname === '/api/live/transcript') {
           if (typeof data.id !== 'string' || data.id.length > 200 || !Array.isArray(data.captions)) throw new Error('A voice session and captions are required.');
@@ -787,7 +795,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   });
   const origin = await listen(server);
   files.uiOrigin = origin;
-  mobile = await new MobileGateway({ ...mobileOptions, transcripts, readAloud, dictation, chooseDictation, projectList, here: hub?.host, agentList: async () => { if (!hub) return inventory(); const { agents } = await remote.status(remote.places()[0]); return inventory().map(item => ({ ...item, available: agents.includes(item.id) })); }, repo, uiDir, stateDir, sessions, attachments, closeChat, startChat, computersFor, accounts, combineWork, resumeChat: (id, given) => resumeChat(id, { ...given, ask: true }, 'phone'), attachmentPaths: async (session, paths) => session.remote ? remote.paths(session, paths) : paths, settings: () => settings, changed: state => broadcast('mobile-state', { mobile: state }) }).init();
+  mobile = await new MobileGateway({ ...mobileOptions, king: mobileKing, transcripts, readAloud, dictation, chooseDictation, projectList, here: hub?.host, agentList: async () => { if (!hub) return inventory(); const { agents } = await remote.status(remote.places()[0]); return inventory().map(item => ({ ...item, available: agents.includes(item.id) })); }, repo, uiDir, stateDir, sessions, attachments, closeChat, startChat, computersFor, accounts, combineWork, resumeChat: (id, given) => resumeChat(id, { ...given, ask: true }, 'phone'), attachmentPaths: async (session, paths) => session.remote ? remote.paths(session, paths) : paths, settings: () => settings, changed: state => broadcast('mobile-state', { mobile: state }) }).init();
   const wss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
   server.on('upgrade', (request, socket, head) => {
     const url = new URL(request.url, origin);

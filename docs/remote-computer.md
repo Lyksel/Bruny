@@ -84,8 +84,9 @@ Every device that uses the computer shows the chats running there as tabs, withi
 and also after a restart, whichever device started them. Both see the same terminal.
 
 Closing a tab closes it on that device only. The chat keeps running while another device has
-it as a tab, also one that is switched off at the moment. Bruny says where it is still open,
-and offers **End everywhere**; History shows both too. The last device that closes a chat ends
+it as a tab, also one that is switched off at the moment. As long as that lasts, a line below
+the top bar and in **New chat** says where it is still open and offers **Close everywhere**;
+History shows both too. The last device that closes a chat ends
 it, so nothing keeps running unseen. A phone counts once the chat was opened on it. When the
 computer cannot be reached, closing happens there at the next contact. All devices need this
 version of Bruny; an older one still ends the chat for everyone.
@@ -139,7 +140,7 @@ their tools write again, and separate Git repositories inside the project.
   computer are not sent there. Git LFS content and submodules are not copied.
 - Only the project folder returns. Claude is told so at the start of each chat; tell other agents.
 - Attached files are copied to `.mrmak-files` in the project there, up to 100 MB each.
-- Your phone reaches these chats through this computer. To use it while this one is off, [set Bruny up there too](mobile-access.md#while-your-computer-is-off).
+- Your phone reaches these chats through this computer. It [needs this one switched on](mobile-access.md#while-your-computer-is-off).
 - A chat started there from the phone begins with the work that is there. What only exists on another computer follows when that one collects again.
 - The phone chooses the computer and answers all of these questions as well.
 

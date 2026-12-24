@@ -32,35 +32,13 @@ between 8443 and 8446. It preserves existing routes and never enables Funnel.
 
 ## While your computer is off
 
-A phone normally talks to Bruny on your PC, so it stops when the PC is off. If one of
-your [other computers](remote-computer.md) stays on, such as a small Linux server, Bruny
-can run there too, and the phone reaches it directly.
+The phone talks to Bruny on your PC, so it needs the PC switched on. Chats on your
+[other computers](remote-computer.md) keep running meanwhile, and the phone shows them
+again once the PC is back.
 
-1. Add that computer under **Settings > Computers**. It needs Linux with systemd, tmux,
-   Node.js 22.6 or newer with npm, and Tailscale signed in to the account of your phone.
-2. Open **Settings > Phone** and choose **Set up on** that computer. Bruny copies itself
-   there, installs its packages and starts as a service of your user.
-3. If Tailscale only lets the administrator open an address, Bruny shows the one command
-   to run there: `sudo tailscale set --operator=YOUR_USER`. Then press the button again.
-4. Scan the QR code of that computer with the phone and confirm the code on your PC.
-   Every address has its own pairing, so this is needed once even for a connected phone.
-   Add the page to your Home Screen.
-
-That app shows every chat that runs on the server, whether the PC, the phone or another
-computer started it, and starts new ones in the projects that are already there. Chats that
-run on the PC itself still need the PC. When the PC does not answer, the phone app of the
-PC offers a link to the other address. A phone with notifications on in both apps gets
-both.
-
-What changes on the server: the folder `~/mrmak/.bruny` (program, settings, paired
-phones), the user service `bruny.service`, `loginctl enable-linger` for your user so that
-it also runs while nobody is signed in, and one private Tailscale Serve route. The service
-listens only on that computer; its access key stays in a file only your user can read.
-**Update Bruny on** the server appears after this computer got a newer version; running
-chats continue during an update. **Remove Bruny from** the server takes away the program,
-the service, the route and the pairings, and leaves projects and running chats. Linger
-stays on, because chats in tmux benefit from it as well; `loginctl disable-linger` turns
-it off.
+Running Bruny on another computer for the phone is not offered for now. That address
+is a separate app to the phone's browser, with its own pairing and Home Screen icon.
+An existing installation keeps running until it is removed.
 
 ## Using the phone
 

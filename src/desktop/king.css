@@ -1,0 +1,137 @@
+/* King: the panel, its message field and the choice of agent and model. Gold belongs to the
+   crown; every other color comes from the theme. */
+.king{--king-gold:#ffc53d;--king-line:color-mix(in srgb,var(--text) 12%,transparent)}
+.king.chats{flex-shrink:1}
+.king.workspace{position:fixed;z-index:80;left:26px;bottom:23px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;pointer-events:none}
+.king.workspace>*{pointer-events:auto}
+
+.king-panel{display:flex;flex-direction:column;width:440px;max-width:calc(100vw - 16px);height:min(640px,calc(100dvh - 86px));overflow:hidden;border:1px solid var(--hairline-strong);border-radius:18px;background:var(--surface-solid);box-shadow:0 24px 70px #0008;color:var(--text);font-size:13.5px;animation:panel-in .18s ease-out}
+.king-panel[hidden]{display:none}
+.king.chats .king-panel{position:absolute;top:64px;right:8px;z-index:85}
+.king.workspace .king-panel{height:min(640px,calc(100dvh - 104px));max-width:calc(100vw - 52px)}
+.king-panel p{margin:0}
+.king-panel button{font-family:var(--font-body);cursor:pointer}.king-panel button:disabled{cursor:default}
+
+.king-panel>header{display:flex;align-items:center;gap:10px;flex-shrink:0;padding:12px 10px 12px 14px;border-bottom:1px solid var(--hairline)}
+.king-crown{display:grid;place-items:center;width:36px;height:36px;flex-shrink:0;border-radius:11px;background:color-mix(in srgb,var(--king-gold) 16%,transparent)}
+.king-title{flex:1;min-width:0}
+.king-title strong{display:block;font-size:14.5px;font-weight:700;line-height:1.25;color:var(--text-bright)}
+.king-title small{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-dim);white-space:nowrap}
+.king-title small:before{content:'';width:7px;height:7px;flex-shrink:0;border-radius:50%;background:var(--green)}
+.king-title small.offline:before{background:var(--text-dim)}
+.king-title small.working:before,.king-title small.live:before{background:var(--king-gold);animation:voice-dot .8s infinite alternate}
+.king-tabs{display:flex;flex-shrink:0;padding:3px;border-radius:10px;background:var(--surface-2)}
+.king-tabs button{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:0;border-radius:7px;background:none;color:var(--text-dim);font-size:12px;font-weight:600}
+.king-tabs button:hover{color:var(--text)}
+.king-tabs button[aria-pressed=true]{background:var(--surface-solid);color:var(--text-bright);box-shadow:0 1px 4px #0003}
+.king-tabs button span{min-width:17px;padding:1px 5px;border-radius:9px;background:var(--pink-dim);color:var(--pink);font-size:10.5px;text-align:center}
+
+.king-body{position:relative;display:flex;flex:1;min-height:0}
+.king-messages{flex:1;min-width:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 16px 8px;scrollbar-width:thin;overflow-wrap:anywhere;line-height:1.55}
+.king-asked{display:flex;flex-direction:column;align-items:flex-end;margin:0 0 14px 44px}
+.king-asked p{max-width:100%;padding:9px 14px;border-radius:16px 16px 5px 16px;background:var(--pink-dim);color:var(--text-bright);white-space:pre-wrap}
+.king-answered{display:flex;gap:10px;margin:0 0 22px;color:var(--text)}
+.king-answered>.crown,.king-working>.crown{flex-shrink:0;margin-top:1px}
+.king-answered>div{flex:1;min-width:0}
+.king-answered>div>p:only-child{white-space:pre-wrap}
+.king-answered>div>*+*{margin-top:9px}
+.king-answered :is(ul,ol){margin-bottom:0;padding-left:20px}.king-answered li+li{margin-top:3px}
+.king-answered :is(h1,h2,h3,h4){margin-bottom:0;font:650 14px var(--font-body);color:var(--text-bright)}
+.king-answered a{color:var(--pink)}
+.king-answered code{padding:1px 5px;border-radius:5px;background:var(--surface-2);font:12px var(--font-mono)}
+.king-answered pre{margin-bottom:0;padding:10px 12px;overflow-x:auto;border-radius:9px;background:var(--surface-2)}.king-answered pre code{padding:0;background:none}
+.king-answered table{display:block;overflow-x:auto;border-collapse:collapse;font-size:12.5px}.king-answered :is(th,td){padding:5px 9px;border:1px solid var(--king-line);text-align:left}
+.king-answered.failed>div{padding:9px 12px;border-radius:11px;background:var(--red-dim);color:var(--red)}
+.king-working{display:flex;align-items:center;gap:5px;padding-bottom:16px;color:var(--text-dim);font-size:12.5px}
+.king-working>.crown{margin:0 5px 0 0}.king-working i{width:5px;height:5px;border-radius:50%;background:var(--king-gold);animation:voice-dot .7s infinite alternate}
+.king-working i:nth-of-type(2){animation-delay:.2s}.king-working i:nth-of-type(3){animation-delay:.4s}.king-working span{margin-left:5px}
+.king-previous{margin-bottom:18px;font-size:12.5px}.king-previous summary{padding:4px 0 12px;color:var(--text-dim);cursor:pointer}
+
+.king-welcome{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100%;padding:10px 18px 24px;text-align:center}
+.king-welcome>svg:not(.crown){color:var(--text-dim)}
+.king-welcome h2{margin:14px 0 6px;font:700 19px var(--font-body);letter-spacing:-.3px;color:var(--text-bright)}
+.king-welcome p{color:var(--text-dim);font-size:13px}
+.king-welcome div{display:flex;flex-direction:column;align-items:stretch;gap:7px;width:100%;max-width:290px;margin-top:20px}
+.king-welcome button{padding:9px 14px;border:1px solid var(--hairline-strong);border-radius:11px;background:var(--surface-1);color:var(--text);font-size:12.5px}
+.king-welcome button:hover{border-color:color-mix(in srgb,var(--pink) 45%,transparent);background:var(--pink-dim);color:var(--pink)}
+.king-notice{display:flex;align-items:flex-start;gap:11px;width:100%;margin-bottom:7px;padding:11px 12px;border:1px solid var(--hairline);border-radius:12px;background:var(--surface-1);color:var(--text);text-align:left}
+.king-notice:hover{border-color:color-mix(in srgb,var(--pink) 45%,transparent)}
+.king-notice>svg{flex-shrink:0;margin-top:2px;color:var(--amber)}.king-notice>span{flex:1;min-width:0}
+.king-notice strong{display:block;font-size:13px;font-weight:600;color:var(--text-bright)}.king-notice small{display:block;margin-top:2px;font-size:12px;color:var(--text-dim)}.king-notice time{font-size:11px;color:var(--text-dim)}
+
+.king-error{display:flex;align-items:flex-start;gap:8px;flex-shrink:0;margin:0 12px 10px;padding:9px 6px 9px 12px;border-radius:11px;background:var(--red-dim);color:var(--red);font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
+.king-error span{flex:1;min-width:0;padding-top:4px}
+.king-compose .king-error{margin:0 0 10px}
+.king-hint{padding:7px 4px 0;font-size:11px;color:var(--text-dim);text-align:center}
+.king-audio{flex-shrink:0;margin:0 12px 10px}
+
+.king-compose{flex-shrink:0;padding:6px 12px 10px}
+.king-compose form{padding:6px 7px 7px;border:1px solid var(--hairline-strong);border-radius:16px;background:var(--surface-1)}
+.king-compose form:focus-within{border-color:color-mix(in srgb,var(--pink) 45%,transparent)}
+.king-compose textarea{display:block;width:100%;min-height:36px;max-height:168px;padding:8px 8px 6px;resize:none;border:0;outline:none;background:none;color:var(--text-bright);font:13.5px/1.5 var(--font-body)}
+html[data-workspace-theme] .desktop-root .king-compose textarea:focus-visible{outline:none}
+.king-compose textarea::placeholder{color:var(--text-dim)}
+.king-tools{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.king-tools .mobile-voice{display:contents}
+.king-tools .mobile-mic{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:7px;background:none;color:var(--text-dim)}
+.king-tools .mobile-mic svg{width:16px;height:16px}
+.king-tools .mobile-mic:hover:not(:disabled){background:var(--pink-dim);color:var(--pink)}.king-tools :is(.mobile-mic,.desk-icon):disabled{opacity:.4}
+.king-tools .recording .mobile-mic{background:var(--red);color:var(--text-bright)}
+.king-tools :is(.mobile-voice-panel,.mobile-voice-error){order:10;flex-basis:100%;padding:8px;font-size:12.5px;overflow-wrap:anywhere}
+.king-tools .mobile-voice-panel small{display:block;margin-top:6px;color:var(--text-dim)}
+.king-tools :is(.mobile-voice-panel,.mobile-voice-error) button{margin:7px 6px 0 0;padding:5px 9px;border:1px solid var(--hairline-strong);border-radius:8px;background:var(--surface-2);color:var(--text);font-size:12px}
+.king-model-button{display:flex;align-items:center;gap:6px;min-width:0;height:30px;padding:0 9px;border:0;border-radius:8px;background:none;color:var(--text);font-size:12px;font-weight:600}
+.king-model-button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:128px}
+.king-model-button svg{flex-shrink:0}.king-model-button:hover,.king-model-button[aria-expanded=true]{background:var(--pink-dim);color:var(--pink)}
+.king-talk{display:flex;align-items:center;gap:7px;height:32px;margin-left:auto;padding:0 12px;border:1px solid var(--hairline-strong);border-radius:10px;background:var(--surface-2);color:var(--text);font-size:12px;font-weight:650}
+.king-talk:hover:not(:disabled){border-color:color-mix(in srgb,var(--pink) 45%,transparent);color:var(--pink)}
+.king-talk.live{border-color:var(--red);background:var(--red-dim);color:var(--red)}.king-talk:disabled{opacity:.5}
+.king-send{display:grid;place-items:center;width:34px;height:32px;padding:0;border:0;border-radius:10px;background:linear-gradient(100deg,var(--pink),var(--purple));color:var(--on-accent)}
+.king-model-button+.king-send{margin-left:auto}
+.king-send:disabled{background:var(--surface-2);color:var(--text-dim)}
+.king-wave{display:flex;align-items:center;gap:2px;height:14px}
+.king-wave i{width:2px;height:6px;border-radius:2px;background:currentColor}.king-wave i:nth-child(2){height:13px}.king-wave i:nth-child(3){height:9px}.king-wave i:nth-child(4){height:4px}
+.is-live .king-wave i{animation:voice-bar .8s infinite alternate}.is-live .king-wave i:nth-child(even){animation-delay:.3s}
+
+.king-images{display:flex;flex-wrap:wrap;gap:8px;padding:6px 6px 4px}.king-images.sent{justify-content:flex-end;padding:7px 0 0}
+.king-images>div{position:relative}
+.king-images img{display:block;width:58px;height:58px;object-fit:cover;border:1px solid var(--hairline-strong);border-radius:10px}
+.king-images>div>button:not(:has(img)){position:absolute;top:-6px;right:-6px;display:grid;place-items:center;width:20px;height:20px;padding:0;border:1px solid var(--hairline-strong);border-radius:50%;background:var(--surface-solid);color:var(--text)}
+
+/* Agent, model and reasoning: a sheet over the conversation, so nothing is cut off. */
+.king-sheet{position:absolute;inset:auto 8px 0;z-index:3;display:flex;flex-direction:column;gap:14px;max-height:calc(100% - 8px);overflow-y:auto;padding:14px;border:1px solid var(--hairline-strong);border-radius:16px;background:var(--surface-solid);box-shadow:0 -8px 40px #0007;animation:panel-in .15s ease-out;scrollbar-width:thin}
+.king-sheet>header{display:flex;align-items:center;justify-content:space-between;margin:-4px -4px -4px 0}.king-sheet>header strong{font-size:14px;color:var(--text-bright)}
+.king-sheet fieldset{min-width:0;margin:0;padding:0;border:0}
+.king-sheet legend{margin-bottom:7px;padding:0;color:var(--text-dim);font-size:12px;font-weight:600}
+.king-sheet label{position:relative;display:flex;align-items:center;cursor:pointer;color:var(--text)}
+.king-sheet label input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:inherit}
+.king-sheet label:has(:focus-visible){outline:2px solid var(--pink);outline-offset:1px}
+.king-sheet label:has(:disabled){opacity:.45;cursor:default}
+.king-sheet small{display:block;font-size:11px;font-weight:400;color:var(--text-dim)}
+.king-agents{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.king-agents legend{float:left;grid-column:1/-1;margin-bottom:0}
+.king-agents label{flex-direction:column;gap:7px;padding:11px 6px 9px;border:1px solid var(--hairline-strong);border-radius:12px;background:var(--surface-1);font-size:12px;font-weight:600;text-align:center}
+.king-agents .agent-logo{color:var(--agent-color)}
+.king-agents label:has(:checked){border-color:var(--agent-color);background:color-mix(in srgb,var(--agent-color) 13%,transparent);color:var(--text-bright)}
+.king-models{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 6px}.king-models legend{float:left;grid-column:1/-1;margin-bottom:4px}.king-models p{grid-column:1/-1}
+.king-models label{gap:10px;min-height:34px;padding:5px 11px;border-radius:9px;font-size:13px}
+.king-models label:hover{background:var(--surface-2)}
+.king-models label:before{content:'';box-sizing:border-box;width:15px;height:15px;flex-shrink:0;border:1.5px solid var(--text-dim);border-radius:50%}
+.king-models label:has(:checked){background:var(--pink-dim);color:var(--text-bright);font-weight:600}
+.king-models label:has(:checked):before{border:5px solid var(--pink)}
+.king-models label>span{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;min-width:0;overflow-wrap:anywhere}
+.king-models p{padding:8px 11px;font-size:12.5px;color:var(--text-dim)}.king-models p[role=alert]{color:var(--red)}
+.king-models p button{margin-left:8px;padding:0;border:0;background:none;color:var(--pink);font-size:12.5px;font-weight:600}
+.king-effort>label{display:inline-flex;justify-content:center;width:50%;height:32px;border:1px solid var(--hairline-strong);font-size:12.5px;font-weight:600}
+.king-effort>label:first-of-type{border-radius:10px 0 0 10px}.king-effort>label:last-of-type{border-radius:0 10px 10px 0;border-left:0}
+.king-effort>label:has(:checked){background:var(--pink-dim);color:var(--pink)}
+.king-note{font-size:11.5px;line-height:1.5;color:var(--text-dim)}
+
+/* Workspace: the crown talks, Ask opens the conversation. */
+.king-launcher{display:flex;gap:7px}
+.king-launcher button{position:relative;display:flex;align-items:center;gap:9px;height:46px;padding:0 17px 0 13px;border:1px solid var(--hairline-strong);border-radius:15px;background:var(--surface-solid);box-shadow:var(--shadow-2);color:var(--text);font:600 13px var(--font-body);cursor:pointer}
+.king-launcher button:first-child{border-color:color-mix(in srgb,var(--king-gold) 45%,transparent)}
+.king-launcher button:hover:not(:disabled),.king-launcher button.selected{border-color:color-mix(in srgb,var(--pink) 45%,transparent);color:var(--pink)}
+.king-launcher button:disabled{opacity:.6;cursor:default}
+.king-launcher .head-alert{left:auto;top:-3px;right:-3px}
+.king.is-live .king-launcher button:first-child{border-color:var(--king-gold)}
+@media(max-width:470px){.king-tabs button{padding:0 7px}.king-talk span:last-child{display:none}}

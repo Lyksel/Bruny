@@ -128,7 +128,7 @@ function treeKeys(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 export default function FilesRail() {
-  const { repo, chat } = useDesktopPart(state => ({ repo: state.repo, chat: state.sessions.find(item => item.id === state.selectedId && item.agent !== 'shell') || null }))
+  const { repo, settings, chat } = useDesktopPart(state => ({ repo: state.repo, settings: surface !== 'chats' && !!state.settingsPage, chat: state.sessions.find(item => item.id === state.selectedId && item.agent !== 'shell') || null }))
   const storageKey = `mrmak.files.${pathKey(repo)}`
   const [open, setOpen] = useState(() => localStorage.getItem(`${storageKey}.open`) === 'true')
   const [panel, setPanel] = useState<'files' | 'skills'>('files')
@@ -200,7 +200,8 @@ export default function FilesRail() {
   }, [refresh])
   const navigate = (path: string) => { setRoot(path); setTypedPath(path); setSelected(path); setDestination(path); if (pathKey(path) !== pathKey(root)) setRootFolder(null); setQuery(''); setError('') }
   const showPanel = (next: 'files' | 'skills') => {
-    if (open && panel === next) { setOpen(false); return }
+    if (settings) openSettings(null)
+    else if (open && panel === next) { setOpen(false); return }
     if (next === 'skills') { setMode('all'); navigate(`${repo}/.claude/skills`) }
     if (next === 'files' && panel !== 'files') { setMode('main'); navigate(repo) }
     setPanel(next); setOpen(true)
@@ -314,8 +315,10 @@ export default function FilesRail() {
       api('/files/drag', { paths: [path] }).catch(error => { internalDrag.current = null; setError(message(error)); setStatus('') })
     },
   }
-  return <aside className={`files-container ${open ? 'expanded' : ''}`}>
-    {open && <div className="files-panel"><header><h2>{panel === 'skills' ? 'Skills' : 'Files'}</h2><div>
+  // In a window of its own, Settings takes the place of the document and this panel.
+  const shown = open && !settings
+  return <aside className={`files-container ${shown ? 'expanded' : ''}`}>
+    {shown && <div className="files-panel"><header><h2>{panel === 'skills' ? 'Skills' : 'Files'}</h2><div>
       <button className="desk-icon" disabled={copying} onClick={() => input.current?.click()} title={`Copy files into ${fileName(destination)}`} aria-label="Add files"><Icon name="plus" size={16} /></button>
       <button className={`desk-icon file-follow ${follow ? 'active' : ''}`} aria-pressed={follow} onClick={() => setFollowsAgent(!follow)} title={follow ? `Following ${chat?.name || 'the selected chat'}: its files open as it reads and writes them` : 'Follow the selected chat\'s agent'} aria-label="Follow the agent"><Icon name="eye" size={15} /></button>
       <button className="desk-icon" onClick={refresh} title="Refresh files"><Icon name="refresh" size={15} /></button><button className="desk-icon" onClick={() => setOpen(false)} title="Collapse files"><Icon name="close" size={17} /></button>
@@ -333,6 +336,6 @@ export default function FilesRail() {
       <div className="file-transfer-status" aria-live="polite">{error && <p className="desk-error-inline">{error}</p>}{status && <p>{status}</p>}<small title={destination}>{copying ? 'Transferring files…' : `Drag to move · ${isMac ? '⌘⌫' : 'Delete'} to ${trashName}`}</small></div>
       <footer><button onClick={() => navigate(repo)}>Bruny folder</button></footer>
     </div>}
-    <div className="files-rail">{(['files', 'skills'] as const).map(name => <button key={name} className={`rail-tool ${open && panel === name ? 'active' : ''}`} onClick={() => showPanel(name)} title={name[0].toUpperCase() + name.slice(1)} aria-label={`Toggle ${name}`} aria-pressed={open && panel === name}><Icon name={name === 'files' ? 'folder' : name} size={20} /><span>{name}</span></button>)}{surface !== 'chats' && <button className="rail-tool" title="Settings" aria-label="Settings" onClick={() => openSettings('workspace')}><Icon name="settings" size={20} /><span>Settings</span></button>}<button className="rail-tool" title="Workspace help" aria-label="Open Workspace help" onClick={() => api<Preview>('/preview?path=workspace%2F_shared%2Fhelp.md').then(setPreview).catch(reportError)}><Icon name="help" size={20} /><span>Help</span></button>{surface === 'chats' && <button className="rail-tool" title="Open Workspace in its own window" aria-label="Open Workspace in its own window" onClick={() => { void windowAction('workspace'); showView('chat') }}><Icon name="external" size={19} /><span>Window</span></button>}<div className="rail-spacer" />{surface !== 'chats' && <button className="rail-tool rail-chats" title="Show Chats" onClick={() => showView('chat')}><Icon name="chats" size={20} /><span>Chats</span></button>}</div>
+    <div className="files-rail">{(['files', 'skills'] as const).map(name => <button key={name} className={`rail-tool ${shown && panel === name ? 'active' : ''}`} onClick={() => showPanel(name)} title={name[0].toUpperCase() + name.slice(1)} aria-label={`Toggle ${name}`} aria-pressed={shown && panel === name}><Icon name={name === 'files' ? 'folder' : name} size={20} /><span>{name}</span></button>)}{surface !== 'chats' && <button className={`rail-tool ${settings ? 'active' : ''}`} title="Settings" aria-label="Settings" aria-current={settings ? 'page' : undefined} onClick={() => openSettings(settings ? null : 'workspace')}><Icon name="settings" size={20} /><span>Settings</span></button>}<button className="rail-tool" title="Workspace help" aria-label="Open Workspace help" onClick={() => { openSettings(null); api<Preview>('/preview?path=workspace%2F_shared%2Fhelp.md').then(setPreview).catch(reportError) }}><Icon name="help" size={20} /><span>Help</span></button>{surface === 'chats' && <button className="rail-tool" title="Open Workspace in its own window" aria-label="Open Workspace in its own window" onClick={() => { void windowAction('workspace'); showView('chat') }}><Icon name="external" size={19} /><span>Window</span></button>}<div className="rail-spacer" />{surface !== 'chats' && <button className="rail-tool rail-chats" title="Show Chats" onClick={() => showView('chat')}><Icon name="chats" size={20} /><span>Chats</span></button>}</div>
   </aside>
 }

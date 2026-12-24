@@ -14,6 +14,9 @@ const uiDir = path.join(repo, 'ui');
 await cp(path.join(root, 'dist'), uiDir, { recursive: true });
 for (const name of ['bruny.svg', 'bruny-chats.svg']) await copyFile(path.join(root, 'public/assets', name), path.join(uiDir, 'assets', name));
 await writeFile(path.join(repo, 'workspace/workspace.json'), '{"entities":[]}');
+// Claude Code is only listed here, never started: a stand-in and an empty configuration.
+await mkdir(path.join(repo, 'bin')); await writeFile(path.join(repo, 'bin', process.platform === 'win32' ? 'claude.cmd' : 'claude'), '', { mode: 0o755 });
+process.env.PATH = `${path.join(repo, 'bin')}${path.delimiter}${process.env.PATH}`; process.env.CLAUDE_CONFIG_DIR = path.join(repo, 'claude');
 const service = await createService({ repo, uiDir, mcpOptions: { home: repo, env: {} } });
 const requests = [];
 let fail = false;
@@ -37,6 +40,7 @@ try {
     // Patch the prototype: WebKit ignores an own-property override on navigator.mediaDevices.
     MediaDevices.prototype.getUserMedia = async () => { window.fixtureMicRequests++; throw new DOMException('Permission denied', 'NotAllowedError'); };
   });
+  const sent = async count => { for (let i = 0; i < 100 && requests.length < count; i++) await page.waitForTimeout(50); assert.equal(requests.length, count); };
   for (const surface of ['chats', 'workspace']) {
     await page.goto(service.urls[surface]);
     // Chats has one button for typing and talking; Workspace keeps both in reach.
@@ -56,8 +60,8 @@ try {
     await page.getByRole('button', { name: 'Toggle conversation' }).click();
     assert.equal(await input.inputValue(), 'First line\nSecond line');
     await input.press('Enter');
-    await page.waitForFunction(() => document.querySelector('.voice-compose textarea')?.value === '');
-    assert.equal(requests.at(-1).text, 'First line\nSecond line'); assert.equal(requests.length, before + 1);
+    await sent(before + 1); assert.equal(await input.inputValue(), '');
+    assert.equal(requests.at(-1).text, 'First line\nSecond line');
 
     await input.fill('Review this screenshot');
     await input.evaluate((element, encoded) => {
@@ -67,17 +71,17 @@ try {
     }, imageBase64);
     const attached = page.getByLabel('Attached images', { exact: true });
     await attached.locator('img').waitFor();
-    await page.waitForFunction(() => !document.querySelector('.voice-compose button[type=submit]').disabled);
+    await page.waitForFunction(() => !document.querySelector('.king-send').disabled);
     await attached.getByRole('link').click(); await page.getByRole('dialog', { name: 'Image preview' }).waitFor();
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.screenshot({ path: path.join(repo, `composer-${surface}.png`) });
     fail = true;
     await input.press('Enter');
-    await page.getByRole('alert').filter({ hasText: 'Fixture request failed' }).waitFor();
+    await page.getByRole('alert').filter({ hasText: 'could not finish' }).waitFor(); await page.locator('.king-answered.failed').filter({ hasText: 'Fixture request failed' }).last().waitFor();
     assert.equal(await input.inputValue(), 'Review this screenshot'); assert.equal(await attached.locator('img').count(), 1);
     await page.getByRole('button', { name: 'Dismiss message error' }).click();
-    fail = false; await input.press('Enter');
-    await page.waitForFunction(() => document.querySelector('.voice-compose textarea')?.value === '');
+    fail = false; const failed = requests.length; await input.press('Enter');
+    await sent(failed + 1); assert.equal(await input.inputValue(), '');
     assert.equal(await attached.count(), 0);
     assert.equal(requests.at(-1).images.length, 1);
     const saved = requests.at(-1).images[0];
@@ -90,7 +94,20 @@ try {
     await attached.getByRole('button', { name: /^Remove / }).click();
     assert.equal(await attached.count(), 0);
   }
+  // Agent, model and reasoning are chosen in King, saved, and used by the coordinator.
+  await page.getByRole('button', { name: /^Agent and model/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Agent and model' });
+  await sheet.getByRole('radio', { name: 'Claude Code', exact: true }).click(); await sheet.getByRole('radio', { name: 'Sonnet' }).click();
+  await page.getByRole('button', { name: 'Agent and model: Claude Code, Sonnet' }).waitFor();
+  assert.deepEqual([service.coordinator.agent, service.coordinator.model], ['claude', 'sonnet']);
+  await sheet.getByRole('radio', { name: 'High' }).click(); await page.waitForFunction(() => document.querySelector('.king-effort label:last-of-type input').checked);
+  assert.equal(service.coordinator.effort, 'high');
+  await sheet.getByRole('radio', { name: /^Default/ }).click(); await page.getByRole('button', { name: 'Agent and model: Claude Code, default model' }).waitFor();
+  assert.equal(service.coordinator.model, null);
+  // Escape closes the choice first, then the panel; the field has the focus in between.
+  await page.keyboard.press('Escape'); assert.equal(await sheet.count(), 0); assert.ok(await page.getByRole('textbox', { name: 'Message King' }).evaluate(node => node === document.activeElement));
+  await page.keyboard.press('Escape'); assert.equal(await page.locator('.king-panel').isVisible(), false);
   assert.deepEqual(errors, []);
-  console.log('King: newline/send/IME, dismissable errors, image paste/upload/preview/removal, retry and hidden-panel draft retention passed in both windows.');
+  console.log('King: newline/send/IME, dismissable errors, image paste/upload/preview/removal, retry and hidden-panel draft retention passed in both windows; agent, model and reasoning are chosen and used.');
   console.log(`Screenshots: ${repo}`);
 } finally { await browser?.close(); await service.close(); }

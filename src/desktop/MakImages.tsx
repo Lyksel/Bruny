@@ -12,5 +12,5 @@ export default function MakImages({ paths }: { paths: string[] }) {
     })
     return () => { cancelled = true }
   }, [paths])
-  return <div className="voice-attachments sent" aria-label="Sent images">{images?.map(image => <div className="voice-attachment" key={image.path}><ZoomImage src={image.url} alt={image.name} /></div>)}{images && images.length < paths.length && <small>Some attached images are unavailable.</small>}</div>
+  return <div className="king-images sent" aria-label="Sent images">{images?.map(image => <div key={image.path}><ZoomImage src={image.url} alt={image.name} /></div>)}{images && images.length < paths.length && <small>Some attached images are unavailable.</small>}</div>
 }
