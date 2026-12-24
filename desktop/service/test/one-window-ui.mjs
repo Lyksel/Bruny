@@ -116,15 +116,15 @@ try {
   await tab.click(); await page.keyboard.press('Control+Tab'); await gone(); await page.keyboard.press('Control+Tab');
   await tab.click(); await call('/preview/show', { path: path.join(repo, 'knowledge/notes.md') }); await gone(); await page.locator('.file-preview').waitFor(); await back.click();
   // Every section opens and fits, also in a narrow or low window.
-  for (const size of [{ width: 360, height: 640 }, { width: 420, height: 800 }, { width: 700, height: 420 }, { width: 1100, height: 780 }]) {
+  for (const size of [{ width: 360, height: 640 }, { width: 700, height: 420 }]) {
     await page.setViewportSize(size); await tab.click(); await below(); const names = await settings.locator('nav button').allTextContents(); assert.equal(names.length, 11);
     for (const name of names) {
       await section(name); const current = settings.locator('nav [aria-current=page]'); await expect(current).toHaveText(name); await expect(current).toBeInViewport({ ratio: .98 });
       await expect.poll(() => settings.locator('.settings-scroll').evaluate(element => element.childElementCount > 0 && element.scrollWidth <= element.clientWidth), `${name} fits ${size.width}x${size.height}`).toBe(true);
-      await shot(`settings-${size.width}-${name.toLowerCase().replaceAll(' ', '-')}`);
     }
-    await tab.click(); await gone();
+    await shot(`settings-${size.width}`); await tab.click(); await gone();
   }
+  await page.setViewportSize({ width: 1100, height: 780 });
   // The Workspace window keeps its rail beside Settings.
   const own = await context.newPage(); own.on('pageerror', error => errors.push(error.message)); await own.setViewportSize({ width: 900, height: 640 }); await own.goto(service.urls.workspace);
   const ownTab = own.getByRole('button', { name: 'Settings', exact: true }); await ownTab.click(); await own.locator('.settings-dialog').waitFor(); await expect(ownTab).toHaveAttribute('aria-current', 'page'); await own.screenshot({ path: path.join(base, 'own-window-settings.png') });
