@@ -48,6 +48,9 @@ An existing installation keeps running until it is removed.
   [other computers](remote-computer.md). Computers that are off are gray.
 - **Questions:** if files are not committed, a computer cannot be reached or two
   computers changed the same lines, the phone asks and you answer there.
+- **King:** tap his card above the chats and write or dictate what you want. The card shows
+  whether he is working and when a new answer is there. It is one conversation with King on
+  the computer. See [King on the phone](#king-on-the-phone).
 - **Active / History:** select a conversation. Pinned chats come first.
 - **Conversation:** recent user and assistant messages from Codex or Claude's
   local history. Tool output stays in the terminal. The view is bounded to the
@@ -82,6 +85,21 @@ An existing installation keeps running until it is removed.
 Selecting a tab, scrolling or opening a report on the phone does not select a
 different tab on the desktop. Conversation contents and task activity are shared.
 Reading a completed turn marks it seen across devices.
+
+## King on the phone
+
+King answers with the agent chosen on the computer. You can lock the phone or leave the app
+while he works; the answer is there when you come back. Up to five messages wait for their
+turn. When an answer is about a chat or a card, a button under it opens that on the phone;
+the windows on the computer do not change. "This chat" means the chat you opened last on
+the phone, named below the message field.
+
+From the phone, King can read chats, project context and cards, and start, open, message,
+answer, interrupt, rename, pin and close chats. New chats start only in projects from your
+list, with the permissions set on the computer. He refuses everything else, such as files,
+settings, accounts, computers, changes to cards, phone access and quitting Bruny. The
+service checks this for every action, and stops acting for a phone as soon as it is
+disconnected. There is no notification for King's answers yet, and no button to stop him.
 
 ## Notifications
 

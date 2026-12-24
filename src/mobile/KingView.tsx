@@ -16,6 +16,7 @@ const day = (at: string) => new Date(at).toLocaleDateString([], { weekday: 'shor
 // A path on the computer is no address for the phone, so it stays text.
 const parts: Components = { img: () => null, a: ({ href, children }) => linkTarget(href).kind === 'web' ? <a href={href} target="_blank" rel="noreferrer">{children}</a> : <span>{children}</span> }
 const Answer = memo(function Answer({ text }: { text: string }) { return <ReactMarkdown remarkPlugins={[remarkGfm]} components={parts}>{text}</ReactMarkdown> })
+const plain = (text: string) => text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*(?:[-*+>]|#{1,6})\s+/gm, '').replace(/[*`]+/g, '')
 const suggestions = ['What needs me right now?', 'What are my chats working on?', 'Start a chat for ']
 
 /** King above the chats: what he is doing, and the start of his last answer. */
@@ -23,7 +24,7 @@ export function KingCard({ open }: { open: () => void }) {
   const { exchanges, seen } = useKing(), busy = kingBusy(exchanges), last = lastAnswer(exchanges), fresh = !!last && last.id !== seen
   return <button className={`mobile-chat-card mobile-king-card ${busy ? 'working' : ''}`} onClick={open} aria-label={`King, ${busy ? 'working' : fresh ? 'new answer' : 'ready'}`}>
     <span className="mobile-agent-icon"><Crown size={26} />{fresh && <i />}</span>
-    <span className="mobile-card-copy"><strong>King</strong><small><span className={`mobile-state ${busy ? 'working' : ''}`}>{busy ? 'Working' : fresh ? 'New answer' : 'Ready'}</span></small><p>{last?.result || 'Runs your chats for you. Tell him what to do.'}</p></span><Icon name="arrow" size={15} />
+    <span className="mobile-card-copy"><strong>King</strong><small><span className={`mobile-state ${busy ? 'working' : ''}`}>{busy ? 'Working' : fresh ? 'New answer' : 'Ready'}</span></small><p>{last?.result ? plain(last.result.slice(0, 300)) : 'Runs your chats for you. Tell him what to do.'}</p></span><Icon name="arrow" size={15} />
   </button>
 }
 

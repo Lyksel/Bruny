@@ -10,6 +10,7 @@
 - Give the phone app a new look: sections at the bottom within thumb reach, status at a glance, the logo's colors, and an Android icon with shortcuts for New chat and Workspace.
 - Sign in to an account in a browser window of its own that remembers no account, so your usual browser no longer picks the one it is already signed in to. A chat with an account that is not signed in opens that window first.
 - See the usage limits of all accounts on the phone, above the chats and in its Settings.
+- Write to **King** from the phone: his card above the chats shows whether he is working, and his answers open the chat or card they are about. From there he only does what the phone may do to chats. See [King on the phone](docs/mobile-access.md#king-on-the-phone).
 - Choose **Codex, Claude Code or Antigravity** for King, under **Settings > Speech** or in its panel.
 - Choose the **model** King uses, in King itself, from the list your agent offers. Bruny remembers it for each agent, and it applies from the next request.
 - Give King a new look: a calm panel with message bubbles, one message field with everything in reach, readable answers with lists and links, and examples to start from. A failed message returns to the field.

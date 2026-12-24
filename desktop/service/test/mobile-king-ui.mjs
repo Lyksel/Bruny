@@ -57,7 +57,7 @@ try {
   await phone.getByRole('button', { name: 'Back to chats' }).tap(); await expect(card).toContainText('Working');
   assert.equal((await coordinator.call('focus_chat', { id })).success, true);
   first.resolve('**The boss fight is ready for you.**\n\n- Phase one is tuned\n- [Notes](/home/someone/notes.md) and [docs](https://example.com)\n\n`a-very-long-file-name-without-any-break-' + 'x'.repeat(80) + '`');
-  await expect(card).toContainText('New answer'); await shot('new-answer'); await card.tap();
+  await expect(card).toContainText('New answer'); await expect(card.locator('p')).toContainText('The boss fight is ready for you. Phase one is tuned'); await shot('new-answer'); await card.tap();
   await expect(phone.locator('.mobile-king strong')).toHaveText('The boss fight is ready for you.'); await expect(state).toContainText('Ready');
   await expect(phone.locator('.mobile-king a')).toHaveCount(1); await fits(); await shot('answer');
   const link = phone.locator('.mobile-king-links button'); assert.ok((await link.boundingBox()).height >= 44); await link.tap();
