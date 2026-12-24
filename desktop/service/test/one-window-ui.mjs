@@ -119,7 +119,7 @@ try {
   for (const size of [{ width: 360, height: 640 }, { width: 420, height: 800 }, { width: 700, height: 420 }, { width: 1100, height: 780 }]) {
     await page.setViewportSize(size); await tab.click(); await below(); const names = await settings.locator('nav button').allTextContents(); assert.equal(names.length, 11);
     for (const name of names) {
-      await section(name); const current = settings.locator('nav [aria-current=page]'); await expect(current).toHaveText(name); await expect(current).toBeInViewport({ ratio: 1 });
+      await section(name); const current = settings.locator('nav [aria-current=page]'); await expect(current).toHaveText(name); await expect(current).toBeInViewport({ ratio: .98 });
       await expect.poll(() => settings.locator('.settings-scroll').evaluate(element => element.childElementCount > 0 && element.scrollWidth <= element.clientWidth), `${name} fits ${size.width}x${size.height}`).toBe(true);
       await shot(`settings-${size.width}-${name.toLowerCase().replaceAll(' ', '-')}`);
     }

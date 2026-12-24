@@ -2,7 +2,7 @@
 // MRMAK_TEST_UI names another build than dist.
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -13,6 +13,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 await mkdir(path.join(root, '.cache'), { recursive: true });
 const repo = await mkdtemp(path.join(root, '.cache/mobile-king-ui-'));
 await cp(path.resolve(root, process.env.MRMAK_TEST_UI || 'dist'), path.join(repo, 'ui'), { recursive: true });
+for (const name of ['bruny.svg', 'bruny-mobile-192.png', 'bruny-mobile-512.png']) await copyFile(path.join(root, 'public/assets', name), path.join(repo, 'ui/assets', name));
 await mkdir(path.join(repo, 'workspace/report'), { recursive: true });
 await writeFile(path.join(repo, 'workspace/report/plan.md'), '# Boss plan\n\nThree phases.\n');
 await writeFile(path.join(repo, 'workspace/workspace.json'), JSON.stringify({ entities: [{ id: 'boss-card', title: 'Boss Ideas', folder: 'report', category: 'dev', created: '2026-12-01', steps: [{ name: 'Plan', path: 'plan.md' }] }] }));
