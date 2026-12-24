@@ -3,13 +3,19 @@
   "version": 1,
   "template": "research",
   "title": "FightBrothers",
-  "summary": "3D-Low-Poly-Spiel aus der Ich-Perspektive in **Godot 4.8** (GDScript, Forward Plus, Vulkan, Jolt Physics). Ziel: mehrere spielbare Charaktere, mehrere Spielmodi und später Online-Multiplayer.\n\n**Kurz gesagt:** Sieben Charaktere sind frei spielbar, jetzt in der neuen **Flussstadt**. Dort entsteht der Eroberungsmodus (8 gegen 8, fünf Punkte); Regeln und Sieg gibt es noch nicht.\n\nProjektordner: `C:\\Users\\Lukas\\Datein\\Coding\\Godot\\fight-brothers`\n\n*Stand: 23.12.2026. „Fertig“ heißt hier: im Projekt umgesetzt und eingebunden. Die Flussstadt ist automatisch geprüft (Wege, Leitern, Start des Spiels), aber noch nicht von Hand durchgespielt.*",
+  "summary": "3D-Low-Poly-Spiel aus der Ich-Perspektive in **Godot 4.8** (GDScript, Forward Plus, Vulkan, Jolt Physics). Ziel: mehrere spielbare Charaktere, mehrere Spielmodi und später Online-Multiplayer.\n\n**Kurz gesagt:** Sieben Charaktere sind frei spielbar, jetzt in der neuen **Flussstadt**. Dort entsteht der Eroberungsmodus (8 gegen 8, fünf Punkte); Regeln und Sieg gibt es noch nicht. Neu sind überarbeitete Animationen für Klettern und Ich-Perspektive.\n\nProjektordner: `C:\\Users\\Lukas\\Datein\\Coding\\Godot\\fight-brothers`\n\n*Stand: 24.12.2026. „Fertig“ heißt hier: im Projekt umgesetzt und eingebunden. Die Flussstadt ist automatisch geprüft (Wege, Leitern, Start des Spiels), die neuen Animationen in gerenderten Testszenen. Beides ist noch nicht von Hand durchgespielt.*",
   "items": [
     {
       "id": "stand",
       "title": "Aktueller Stand",
-      "body": "- Das Spiel startet im Modus **Freies Erkunden** in der **Flussstadt**: ein lokaler Spieler, keine Regeln.\n- Mit **Tab** wechselt man durch sieben Charaktere: Default, Glutritter, Scout, Sturmfalke, Luchs, Iron Man und Krieger.\n- Fünf davon haben ein animiertes Modell: Glutritter, Sturmfalke, Luchs, Iron Man und Krieger.\n- Burgstadt, Charaktere und Fähigkeiten sind committet (23.12.2026). Die Flussstadt, Leitern und das Hochziehen sind **noch nicht committet**.",
+      "body": "- Das Spiel startet im Modus **Freies Erkunden** in der **Flussstadt**: ein lokaler Spieler, keine Regeln.\n- Mit **Tab** wechselt man durch sieben Charaktere: Default, Glutritter, Scout, Sturmfalke, Luchs, Iron Man und Krieger.\n- Fünf davon haben ein animiertes Modell: Glutritter, Sturmfalke, Luchs, Iron Man und Krieger. Ihre Animationen wurden am 24.12.2026 überarbeitet.\n- Der ganze Projektstand ist committet (24.12.2026), auch Flussstadt, Leitern, Hochziehen und die neuen Animationen.",
       "status": "in-progress"
+    },
+    {
+      "id": "animationen",
+      "title": "Neu: überarbeitete Animationen",
+      "body": "Für Glutritter, Sturmfalke, Luchs, Iron Man und Krieger. Tempo, Schaden und Steuerung sind unverändert.\n\n- **Leitern:** Hände und Füße greifen die echten Sprossen, aufwärts und abwärts. Gewehre und Schwert hängen dabei am Körper; wer auf der Leiter schießt, zieht die Waffe und steckt sie danach wieder weg.\n- **Kanten:** Beim Hochziehen duckt sich die Figur nach vorn und setzt den Fuß auf.\n- **Ich-Perspektive:** Bei Luchs, Sturmfalke und Iron Man wippt die Waffe beim Laufen, zieht beim Umsehen nach und federt bei der Landung. An der Leiter sieht man die eigenen Hände.\n- **Luchs:** Die linke Hand greift beim Nachladen zum Magazin, und beim Schwingen zeigt der Arm zum Seil.\n- **Effekte:** Mündungsfeuer und stärkerer Rückstoß bei Luchs, Sturmfalke und Iron Man. Luchs und Sturmfalke gehen bei der Landung in die Knie.\n\nOffen: von Hand testen und entscheiden, ob das Klettern mit 4,2 m/s langsamer werden soll. Das würde die Laufwege auf der Karte verändern.",
+      "status": "done"
     },
     {
       "id": "glutritter",

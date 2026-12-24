@@ -1,0 +1,54 @@
+{
+  "format": "mrmak-card",
+  "version": 1,
+  "template": "research",
+  "title": "Bruny",
+  "summary": "Desktop-App mit den Fenstern **Chats** und **Workspace**, dem Assistenten **King** und Zugriff vom Handy.\n\n**Kurz gesagt:** Alle fünf Neuerungen vom 24.12.2026 sind fertig gebaut, und alle fünf Chats haben ihren Abschlussbericht geliefert. In der App sichtbar wird alles erst nach Update und Neustart.\n\nProjektordner: `C:\\Users\\Lukas\\Programme\\mr-mak-workspace`\n\n*Stand: 24.12.2026, nach den Berichten der Chats. „Fertig“ heißt hier: gebaut und vom jeweiligen Chat getestet. Ein gemeinsamer Test aller Änderungen ohne parallele Last steht noch aus.*",
+  "items": [
+    {
+      "id": "settings",
+      "title": "Settings als eigener Tab",
+      "body": "- Settings liegt nicht mehr als Fenster über der Oberfläche, sondern ist ein Tab in der Hauptnavigation.\n- Ein zweiter Klick, das X oder Escape führt dorthin zurück, wo du warst. Der Entwurf im Chat bleibt erhalten.\n- Alle 11 Bereiche funktionieren auch in kleinen Fenstern.\n\nOffen: Zeigt King oder ein Agent etwas an, während Settings offen ist, wechselt die Ansicht, und nicht gespeicherte Eingaben gehen verloren. Unter Windows mit Edge ist es noch nicht geprüft.\n\nChat: **Bruny Settings Tab**",
+      "status": "done"
+    },
+    {
+      "id": "king-desktop",
+      "title": "King: neue Oberfläche mit Modellwahl",
+      "body": "- Sprechblasen, lesbare Antworten und ein Eingabefeld für alles\n- Agent, Modell und Denkaufwand sind direkt in King wählbar. Bruny merkt sich die Wahl je Agent.\n- Ein neues Modell gilt ab der nächsten Anfrage. King kennt danach nur noch die letzten sechs Anfragen.\n\nOffen: Die Modelllisten von Codex und Antigravity sind nur mit Ersatzprogrammen getestet, ein echtes Sprachgespräch fehlt.\n\nScreenshots: `inbox/king-redesign/`\n\nChat: **King UI Rewrite**",
+      "status": "done"
+    },
+    {
+      "id": "king-handy",
+      "title": "King auf dem Handy",
+      "body": "- Schreiben, diktieren, Bilder schicken, Antworten lesen und sehen, ob King arbeitet\n- Dasselbe Gespräch wie am PC; King arbeitet weiter, wenn das Handy gesperrt ist\n- Vom Handy aus kann King Chats steuern, aber keine Dateien, Einstellungen, Konten oder Computer ändern\n\nOffen: Test mit einem echten Handy. Es gibt noch keine Benachrichtigung und keinen Stopp-Knopf.\n\nChat: **King Mobile Support**",
+      "status": "done"
+    },
+    {
+      "id": "woanders-offen",
+      "title": "Hinweis auf woanders offene Chats",
+      "body": "- Chats, die hier geschlossen, aber auf einem anderen Gerät noch offen sind, stehen unter der oberen Leiste und im New-Chat-Dialog.\n- **Close everywhere** schließt sie auf allen Geräten.\n\nOffen: Test mit einem echten Handy. Handys heißen immer nur „your phone“.\n\nChat: **Open Elsewhere Notice**",
+      "status": "done"
+    },
+    {
+      "id": "handy-kopplung",
+      "title": "Handy-Zugriff: Miniserver vorerst entfernt",
+      "body": "- **Settings > Phone** zeigt nur noch die Kopplung mit diesem PC. Der Zugriff über den Miniserver ist entfernt, nicht repariert.\n- Grund: Bruny auf dem Miniserver hat eine eigene Tailscale-Adresse und ist für das Handy deshalb eine zweite App mit eigener Anmeldung.\n- Unter **Computers** bleibt der Miniserver für Chats erhalten.\n\nOffen: Test mit einem echten Handy und echtem Tailscale. Auf dem Miniserver läuft der alte Handy-Zugriff noch, das zweite Symbol funktioniert also weiter. King kann ihn auf Wunsch abschalten; dort gekoppelte Handys werden dabei abgemeldet.\n\nChat: **Phone Remote Cleanup**",
+      "status": "done"
+    },
+    {
+      "id": "probleme",
+      "title": "Bekannte Probleme",
+      "body": "- **Test der Handy-App** (`mobile-ui`) bricht bei der Kontoauswahl ab, auch ohne die neuen Änderungen.\n- **Test der Tab-Gruppen** (`groups-ui`) scheitert beim Umbenennen per Doppelklick, auch ohne die Settings-Änderung.\n- **Test der Claude-Statuszeile** schlägt fehl, laut Phone Remote Cleanup schon vor dessen Änderung.\n- **Vermischte Commits:** Die Änderungen der Chats stecken in gemeinsamen Commits. Eine einzelne Funktion lässt sich deshalb schwerer zurücknehmen.\n- **Speicherplatz auf dem Miniserver:** `/tmp` war zeitweise voll. Im Projekt dort liegt außerdem `.cache/settings-tab` mit 970 MB, das entfernt werden kann."
+    },
+    {
+      "id": "naechste-schritte",
+      "title": "Nächste Schritte",
+      "body": "1. Bruny neu bauen, aktualisieren und neu starten\n2. Die Neuerungen am PC durchprobieren\n3. King und die Kopplung mit einem echten Handy ausprobieren\n4. Entscheiden, ob der alte Handy-Zugriff auf dem Miniserver abgeschaltet wird\n\nEmpfohlen, aber nicht zwingend vor dem Update: alle Änderungen zusammen in einem einzelnen Chat testen.\n\nDer Update-Befehl steht im Chat **Conversation 32**. Offene Chats werden beim Update geschlossen und kommen nach dem Neustart wieder."
+    },
+    {
+      "id": "ideen",
+      "title": "Vorschläge, noch nicht entschieden",
+      "body": "- Ein Schalter für automatische Commits in **allen** Projekten (bisher je Projekt)\n- Höchstens zwei Chats gleichzeitig auf dem Miniserver, Aufgaben am selben Projekt eher nacheinander"
+    }
+  ]
+}

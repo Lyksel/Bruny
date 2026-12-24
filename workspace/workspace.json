@@ -159,15 +159,34 @@
     {
       "id": "fightbrothers",
       "title": "FightBrothers",
-      "description": "3D-Low-Poly-Actionspiel in Godot: aktueller Stand, Charaktere und Fähigkeiten, Fertiges und nächste Schritte.",
+      "description": "3D-Low-Poly-Spiel aus der Ich-Perspektive in **Godot 4.8** (GDScript, Forward Plus, Vulkan, Jolt Physics). Ziel: mehrere spielbare Charaktere, mehrere Spielmodi und später Online-Multiplayer. **Kurz gesagt:** Sieben Charaktere sind frei spi",
       "type": "standalone",
       "category": "project",
       "created": "2026-12-22",
-      "updated": "2026-12-23",
+      "updated": "2026-12-24",
       "folder": "2026-12-22_fightbrothers",
       "steps": [
         {
           "name": "Projektstand",
+          "path": "content.card.json",
+          "viewer": "card"
+        }
+      ],
+      "defaultStep": 0,
+      "status": "active"
+    },
+    {
+      "id": "bruny-e8c2203d",
+      "title": "Bruny",
+      "description": "Desktop-App mit den Fenstern **Chats** und **Workspace**, dem Assistenten **King** und Zugriff vom Handy. **Kurz gesagt:** Alle fünf Neuerungen vom 24.12.2026 sind fertig gebaut, und alle fünf Chats haben ihren Abschlussbericht geliefert. I",
+      "type": "standalone",
+      "category": "project",
+      "created": "2026-12-24",
+      "updated": "2026-12-24",
+      "folder": "2026-12-24_bruny-e8c2203d",
+      "steps": [
+        {
+          "name": "Research",
           "path": "content.card.json",
           "viewer": "card"
         }
