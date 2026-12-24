@@ -6,12 +6,12 @@ export type TerminalAppearance = 'focus' | 'original'
 export type TerminalRole = 'user' | 'agent' | 'detail'
 export const roleColors = { user: '#a7c5df', agent: '#ecece9', detail: '#90949f' }
 export const originalTheme: ITheme = {
-  background: '#121026', foreground: '#dddaf2', cursor: '#ab93ff', selectionBackground: '#ab93ff44',
+  background: '#121418', foreground: '#dfe2e7', cursor: '#a5a3f7', selectionBackground: '#a5a3f744',
   black: '#252731', red: '#ed8a95', green: '#88d8bf', yellow: '#e6c88d', blue: '#89b7ed',
   magenta: '#b3a3f7', cyan: '#84c9d1', white: '#d7d8e1', brightBlack: '#727582', brightWhite: '#ffffff',
 }
 export const focusTheme: ITheme = {
-  background: '#121026', foreground: roleColors.agent, cursor: '#bed0df', cursorAccent: '#121026', selectionBackground: '#a7c5df35',
+  background: '#121418', foreground: roleColors.agent, cursor: '#bed0df', cursorAccent: '#121418', selectionBackground: '#a7c5df35',
   black: '#252731', brightBlack: '#90949f', white: '#d9dce1', brightWhite: '#f5f5f0',
   red: '#ce9b9f', brightRed: '#deb0b4', green: '#a6b9ae', brightGreen: '#bdcfc4',
   yellow: '#beb5a0', brightYellow: '#d4c9af', blue: '#a3b8cd', brightBlue: '#b5cadf',

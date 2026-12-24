@@ -90,7 +90,7 @@ try {
       const rect = await menu.boundingBox();
       assert.ok(rect.x >= 10 && rect.y >= 10 && rect.x + rect.width <= width - 10 && rect.y + rect.height <= 730, JSON.stringify(rect));
       const color = await menu.evaluate(element => getComputedStyle(element).backgroundColor);
-      assert.equal(color, theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(31, 28, 61)');
+      assert.equal(color, theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(28, 31, 36)');
       await page.screenshot({ path: path.join(repo, `menu-${theme}-${width}.png`) });
       await page.keyboard.press('Escape');
     }

@@ -2,7 +2,7 @@
    Thumbnail buttons are scoped to their list so the phone's generic button style stays below them. */
 .mobile-conversation-images { margin-top: 12px; display: grid; gap: 12px; }
 .mobile-conversation-image { margin: 0; min-width: 0; }
-.mobile-conversation-images .mobile-conversation-image > button { display: block; width: 100%; padding: 0; overflow: hidden; background: #17171d; border: 1px solid var(--m-line); border-radius: 10px; }
+.mobile-conversation-images .mobile-conversation-image > button { display: block; width: 100%; padding: 0; overflow: hidden; background: #16181c; border: 1px solid var(--m-line); border-radius: 10px; }
 .mobile-conversation-image img { display: block; width: 100%; max-height: 340px; object-fit: contain; }
 .mobile-conversation-image figcaption { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-top: 5px; font-size: 11px; color: var(--m-muted); overflow-wrap: anywhere; }
 .mobile-image-unavailable { color: var(--m-muted); font-size: 12px; }

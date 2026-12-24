@@ -18,8 +18,8 @@ export const themes = [
 ];
 
 const defaults = [
-  { id: 'dark', name: 'Dark', description: 'Deep indigo with violet, pink and orange.', scheme: 'dark', bg: '#15132b', deep: '#100e22', panel: '#1f1c3d', raised: '#2c2853', text: '#f1effc', muted: '#b9b3dc', accent: '#ab93ff', secondary: '#ff8fb8' },
-  { id: 'light', name: 'Light', description: 'White cards on soft lavender with violet and pink.', scheme: 'light', bg: '#f6f4ff', deep: '#ebe7fd', panel: '#ffffff', raised: '#e6e1fb', text: '#241d4a', muted: '#57507d', accent: '#5f35d8', secondary: '#a8285a' },
+  { id: 'dark', name: 'Dark', description: 'Neutral graphite with one quiet violet accent.', scheme: 'dark', bg: '#15171b', deep: '#101215', panel: '#1c1f24', raised: '#282c33', text: '#e7e9ed', muted: '#a6acb8', accent: '#a5a3f7', secondary: '#b3bac8' },
+  { id: 'light', name: 'Light', description: 'White panels on cool grey with one quiet violet accent.', scheme: 'light', bg: '#f7f8fa', deep: '#eef0f3', panel: '#ffffff', raised: '#e5e8ed', text: '#1f242c', muted: '#545d6b', accent: '#4f46bd', secondary: '#465063' },
 ];
 export const palettes = [...defaults, ...themes];
 export const isThemePreference = value => value === 'system' || palettes.some(theme => theme.id === value);
@@ -32,7 +32,7 @@ export function themeVariables(value) {
   const colors = p.id === 'antigravity'
     ? { green: '#93c6a0', amber: '#e4b86b', blue: p.accent, red: '#ed9a83' }
     : p.id === 'dark'
-    ? { green: '#5fe3a1', amber: '#ffc857', blue: '#6cc4ff', red: '#ff8f8f' }
+    ? { green: '#6ccb98', amber: '#e3b661', blue: '#86b6ee', red: '#ee9090' }
     : p.id === 'light'
     ? { green: '#0f6f45', amber: '#8a4f00', blue: '#1d5fc4', red: '#b3243c' }
     : light

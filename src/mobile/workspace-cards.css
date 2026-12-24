@@ -7,4 +7,4 @@
 .mobile-result-card .mobile-result-progress-text b { flex-shrink: 0; font-weight: 600; color: var(--m-text); font-variant-numeric: tabular-nums; }
 .mobile-result-card .mobile-result-progress-text span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mobile-result-card .mobile-result-progress-bar { display: block; height: 4px; margin-top: 4px; overflow: hidden; border-radius: 999px; background: var(--surface-2); }
-.mobile-result-card .mobile-result-progress-bar > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--pink), var(--purple)); }
+.mobile-result-card .mobile-result-progress-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--pink); }

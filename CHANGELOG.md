@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Give both windows and the phone a calmer look: neutral dark and light themes with one accent, plain buttons in place of gradients, project colors only on the folder, lighter labels, and King's crown drawn like the other icons. The other themes keep their colors.
 - Meet **King**, formerly Talk to Bruny, with a crown at the top of Chats. King now starts chats on any of your computers and can do nearly everything you do by hand: History, tabs and groups, computers, accounts, project defaults, cards, files, settings, phone access and windows. Bruny's questions before a start come to you, not to King. Raising chat permissions, approving a phone and entering sign-in codes stay with you.
 - Keep several Claude Code and Codex accounts under **Settings > Accounts** and choose one for every new chat, for a project or as the default, on the phone too. The page shows how much of each limit is used, for Claude Code too without an open chat. Bruny never switches accounts by itself. See [Several accounts](docs/accounts.md).
 - Show every chat that runs on a shared computer as a tab on all your devices, whichever one started it, also after a restart. Closing a tab closes it on that device only; the chat keeps running where it is still open, and the last device to close it ends it. **End everywhere** stops it at once. After a start only chats that still run come back; the others wait in History. Settings names chats in projects this computer does not have.
