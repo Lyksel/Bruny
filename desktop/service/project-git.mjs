@@ -8,8 +8,9 @@ import path from 'node:path';
 const ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_LITERAL_PATHSPECS: '1', LC_ALL: 'C' };
 
 // New files that look like credentials are never committed automatically.
-const PRIVATE = /(^|\/)(\.env(\.(?!example$|sample$|template$)[^/]+)?|[^/]+\.(pem|pfx|p12)|id_(rsa|ed25519|ecdsa)|credentials\.json|auth\.json|tokens?\.json)$/i;
-export const privateFile = file => PRIVATE.test(file);
+const PRIVATE = /(^|\/)(\.env(\.(?!example$|sample$|template$)[^/]+)?|[^/]+\.(pem|pfx|p12|key)|\.npmrc|\.netrc|id_(rsa|ed25519|ecdsa)|credentials\.json|auth\.json|tokens?\.json)$/i;
+// Another computer's version of a file is stored as name.from-host.ext (besideName) and is as private as the file itself.
+export const privateFile = file => [file, file.replace(/\.from-[^/]+$/, ''), file.replace(/\.from-[^/]+(\.[^./]+)$/, '$1')].some(name => PRIVATE.test(name));
 // Folders a tool writes again by itself. They are neither committed at setup nor copied.
 export const REGENERATED = ['node_modules', '.godot', '.import', '.venv', 'venv', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.tox', '.gradle', '.cache', '.parcel-cache', '.next', '.nuxt', '.svelte-kit', '.turbo'];
 
@@ -31,6 +32,17 @@ export function git(cwd, args, { env, input, timeout = 60_000, codes = [0] } = {
     child.stdin.end(input);
   });
 }
+// Combining the work of two computers needs `git merge-tree --write-tree`, new in Git 2.38.
+export const NEEDED_GIT = '2.38';
+/** The number in the answer of `git --version`, or null. */
+export const gitNumber = text => /(\d+\.\d+(?:\.\d+)*)/.exec(text || '')?.[1] || null;
+/** True only for a version that is known to be too old. */
+export const oldGit = text => {
+  const number = gitNumber(text); if (!number) return false;
+  const [major, minor] = number.split('.').map(Number), [first, second] = NEEDED_GIT.split('.').map(Number);
+  return major < first || major === first && minor < second;
+};
+export const oldGitNote = (text, where = 'this computer') => `Git ${gitNumber(text)} on ${where} is too old: combining work from two computers needs Git ${NEEDED_GIT} or newer. Update Git there.`;
 const line = async (...args) => (await git(...args)).stdout.trim();
 const quiet = (...args) => line(...args).catch(() => '');
 
@@ -93,6 +105,8 @@ export async function integrate(top, ref, label, { combine } = {}) {
   const own = await count(top, `${ref}..HEAD`);
   const commits = `${incoming} new ${incoming === 1 ? 'commit' : 'commits'} from ${label}`;
   if (own) {
+    const version = await quiet(top, ['--version']);
+    if (oldGit(version)) return { state: 'blocked', commits: incoming, message: `${commits} could not be combined with yours. ${oldGitNote(version)} Nothing was changed.` };
     // A trial merge that touches neither the working files nor the index.
     const trial = await git(top, ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', 'HEAD', ref], { codes: [0, 1] });
     if (trial.code) return { state: 'conflict', commits: incoming, files: [...new Set(names(trial.stdout).slice(1))], ref: label, message: `${commits} conflict with yours. Both versions are kept: merge ${label} when you are ready.` };

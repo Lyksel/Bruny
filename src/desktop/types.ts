@@ -15,7 +15,7 @@ export interface AccountInfo {
 export interface VoiceSetupInfo { items: { id: string; label: string; size: number; state: 'ready' | 'missing' | 'running' | 'failed'; step?: string; percent?: number | null; error?: string }[] }
 export type SettingsPage = 'setup' | 'accounts' | 'computers' | 'phone' | 'projects' | 'chat' | 'chats' | 'workspace' | 'mcp' | 'appearance' | 'speech'
 /** One line of Settings > What is missing. `command` and `signIn` are typed into a terminal, never run by themselves. */
-export interface SetupItem { id: string; label: string; state: 'ready' | 'sign-in' | 'missing' | 'unknown'; note: string; agent?: AgentId; command?: string; signIn?: string; guide?: string; optional?: boolean; /** Settings > Accounts can start its sign-in. */ account?: boolean }
+export interface SetupItem { id: string; label: string; state: 'ready' | 'sign-in' | 'missing' | 'outdated' | 'unknown'; note: string; agent?: AgentId; command?: string; signIn?: string; guide?: string; optional?: boolean; /** Settings > Accounts can start its sign-in. */ account?: boolean }
 export interface SetupInfo { items: SetupItem[]; checkedAt: string }
 export interface ChatSession {
   id: string; name: string; agent: AgentId; cwd: string; bypass: boolean
@@ -48,11 +48,11 @@ export interface ComputerStatus extends Computer { reachable: boolean; agents: A
 /** How a project's chats start, when that was fixed in Settings. */
 export interface ProjectChoice { path?: string; agent?: AgentId; effort?: Effort; bypass?: boolean; place?: string; account?: string; fixed?: boolean }
 export interface ComputersInfo { computers: ComputerStatus[]; defaultPlace: string; repository?: boolean; choice?: ProjectChoice; accounts?: AccountInfo[]; defaultAccounts?: Record<string, string> }
-export interface ComputerTest extends Computer { os: string | null; git: string | null; agents: { id: AgentId; label: string; version: string | null; signedIn?: boolean }[]; tmux: string | null; memory: number | null; free: number | null; cores: number | null }
+export interface ComputerTest extends Computer { os: string | null; git: string | null; /** Set when Git there is too old to combine work. */ gitNote?: string | null; agents: { id: AgentId; label: string; version: string | null; signedIn?: boolean }[]; tmux: string | null; memory: number | null; free: number | null; cores: number | null }
 /** Both computers changed the same files; `prompt` lets an agent combine them. */
 export interface OverlapQuestion { kind: 'overlap' | 'conflict'; host: string; total: number; files: string[]; prompt: string; elsewhere?: boolean }
 /** Work on the other computer, by project. */
-export interface RemoteProject { path: string; name: string; computer: string; state: string | null; message: string | null; lastAt: string | null; running: boolean; details: OverlapQuestion | null; news: { text: string; at: string } | null }
+export interface RemoteProject { path: string; name: string; computer: string; state: string | null; message: string | null; lastAt: string | null; running: boolean; details: OverlapQuestion | null; news: { text: string; at: string } | null; /** Other versions put next to files here; stays until it was seen. */ beside: { text: string; files: string[]; at: string } | null }
 export interface RemoteOverview { computers: (Computer & { reachable: boolean | null; running: number; /** Chats of projects that this computer does not have. */ others?: { name: string; project: string; agent: AgentId }[] })[]; projects: RemoteProject[] }
 /** Answers to those questions, sent with the next try. */
 export interface OpenAnswers { allowParallel?: boolean; commit?: boolean; alwaysCommit?: boolean; combine?: boolean; stale?: boolean; setup?: { exclude: string[] }; location?: 'local' }
@@ -71,6 +71,8 @@ export interface ContextUsage {
 export interface RecentProject { path: string; name: string; sources: ('workspace' | 'mrmak' | 'claude' | 'codex')[]; pinned: boolean; lastUsedAt: string | null }
 export interface Handoff { status: 'summarizing' | 'opening' | 'done' | 'failed'; error?: string | null; sessionId?: string | null; file?: string | null; at: string }
 export interface Notice { id: string; sessionId: string; name: string; kind: string; text: string; at: string }
+/** King may do this only after a yes. */
+export interface KingQuestion { id: string; title: string; text: string; yes: string }
 export interface Operation { id: string; text: string; status: string; result?: string; at: string; images?: string[] }
 export interface Settings { defaultAgent: AgentId; /** The computer where Bruny keeps running for the phone. */ alwaysOn?: { computer: string; name: string; origin?: string }; defaultAccounts?: Record<string, string>; transcribeProvider?: 'local' | 'openai' | 'openrouter' | 'off'; defaultBypass: boolean; defaultEffort?: Effort; terminalFontSize?: number; terminalAppearance?: 'focus' | 'original'; workspaceTheme?: ThemePreference; chatTheme?: ThemePreference; workspaceRoute?: string | null; selectedId?: string | null; coordinatorEffort?: 'medium' | 'high'; /** Which agent answers as King, and with which model; without one the agent uses its own. */ coordinatorAgent?: AgentId; coordinatorModels?: Partial<Record<AgentId, string>>; voiceName?: string; voiceStyle?: string; handoffAfter?: number; handoffAt?: number; terminalOptionMeta?: boolean; collapsedGroups?: string[]; groupColors?: Record<string, string>; systemEvents?: SystemEventsMode; computers?: Computer[]; defaultPlace?: string; projects?: Record<string, ProjectChoice>; autoPull?: boolean; autoGroupTabs?: boolean; autoCommitProjects?: string[] }
 export type SystemEventsMode = 'full' | 'compact' | 'hidden'
@@ -83,7 +85,7 @@ export interface DesktopState {
   ready: boolean; connected: boolean; error: string | null; repo: string; contentBase: string
   agents: AgentInfo[]; accounts: AccountInfo[]; sessions: ChatSession[]; selectedId: string | null; notices: Notice[]
   settings: Settings; remote?: RemoteOverview; coordinator: string; /** The agent King uses while Settings has no choice. */ coordinatorAgent?: AgentId; voice: { configured: boolean; owner: VoiceOwner | null }
-  operations: Operation[]; preview: Preview | null
+  operations: Operation[]; kingQuestions: KingQuestion[]; preview: Preview | null
   /** What the Chats window shows, and the page of Settings that is open. */
   view: 'chat' | 'workspace'; settingsPage: SettingsPage | null; onTop: boolean
   voiceHistory: { id: string; at: string; captions: { role: 'user' | 'assistant'; text: string; start: number; end: number }[] }[]
@@ -91,5 +93,5 @@ export interface DesktopState {
 export interface ServiceEvent {
   type: string; name?: string; detail?: unknown; agents?: AgentInfo[]; accounts?: AccountInfo[]; id?: string; data?: string; sequence?: number; session?: ChatSession; sessions?: ChatSession[]
   selectedId?: string; sessionId?: string; state?: string; error?: string; notice?: Notice
-  operation?: Operation; settings?: Settings; voice?: VoiceSetupInfo; remote?: RemoteOverview; owner?: VoiceOwner | null; window?: string; route?: string; preview?: Preview; handoff?: Handoff
+  operation?: Operation; questions?: KingQuestion[]; settings?: Settings; voice?: VoiceSetupInfo; remote?: RemoteOverview; owner?: VoiceOwner | null; window?: string; route?: string; preview?: Preview; handoff?: Handoff
 }

@@ -22,8 +22,8 @@ const onChat = ['read_chat', 'read_conversation', 'chat_stats', 'list_chat_comma
 
 export class MobileKing {
   /** `services` are the functions of the service that the window and the phone use as well. */
-  constructor({ coordinator, quick, ask, gateway, services }) {
-    Object.assign(this, { coordinator, quick, askKing: ask, gateway, services });
+  constructor({ coordinator, quick, ask, gateway, questions, services }) {
+    Object.assign(this, { coordinator, quick, askKing: ask, gateway, questions, services });
     this.waiting = new Map(); this.refused = new Map();
     const desktop = coordinator.execute;
     coordinator.execute = (name, args, id, text) => requestPhone(id) ? this.execute(desktop, name, args || {}, id, text) : desktop(name, args, id, text);
@@ -39,13 +39,16 @@ export class MobileKing {
   }
   operation(id) { return this.coordinator.operations.get(id) || this.quick.operations.get(id) || this.refused.get(id); }
 
-  view() {
+  /** The conversation, and what King asks `device`: only the phone that sent a request answers for it. */
+  view(device) {
     const known = [...this.coordinator.operations.values(), ...this.quick.operations.values(), ...this.refused.values()];
     const queued = [...this.waiting.values()].filter(item => !this.operation(item.id));
     // While a message is being answered it keeps the time it was sent, so the order stays the same.
     const exchanges = [...known, ...queued].map(item => ({ ...item, at: this.waiting.get(item.id)?.at || item.at })).sort((a, b) => a.at.localeCompare(b.at)).slice(-SHOWN).map(item => this.exchange(item));
-    return { agent: this.coordinator.label, state: this.coordinator.state, exchanges };
+    return { agent: this.coordinator.label, state: this.coordinator.state, exchanges, questions: this.questions.list(this.from(device)) };
   }
+  from(device) { return operationId => !!device && requestPhone(operationId) === device.id; }
+  answer(device, data) { return this.questions.answer(data.id, data.yes, this.from(device)); }
   // Paths on the computer and the IDs of other phones stay here.
   exchange({ id, text, result, status, at, images, links = [] }) {
     const chats = this.gateway().list();
@@ -122,7 +125,7 @@ export class MobileKing {
         const { allowParallel, combine, stale } = checkedAnswers(args.answers);
         return this.opened(id, await services.resumeChat(args.id, { allowParallel, combine, stale, ask: true }, 'phone'));
       }
-      case 'close_chat': this.chat(args.id); return services.closeChat(args.id, { surface: 'phone', everywhere: args.everywhere === true });
+      case 'close_chat': this.chat(args.id); await services.confirmed(name, args, id); return services.closeChat(args.id, { surface: 'phone', everywhere: args.everywhere === true });
       case 'attach_files': this.chat(args.id); return desktop(name, { id: args.id, paths: await services.uploadedImages(args.paths) }, id, text);
       case 'focus_chat': this.chat(args.id); this.link(id, { kind: 'chat', id: args.id }); return { shown: 'button', note: 'The chat is ready to open with the button below.' };
       case 'show_workspace': {

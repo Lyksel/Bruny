@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from 'react'
 import { mobileApi, onMobileEvent } from './client'
+import type { KingQuestion } from '../desktop/types'
 
 export interface KingLink { kind: 'chat' | 'card'; id: string; name: string; step?: number }
 export interface KingExchange { id: string; text: string; result?: string; status: 'queued' | 'running' | 'completed' | 'failed' | 'interrupted'; at: string; images?: number; links: KingLink[] }
-interface KingState { loaded: boolean; error: string; agent: string; exchanges: KingExchange[]; seen: string | null }
+interface KingState { loaded: boolean; error: string; agent: string; exchanges: KingExchange[]; questions: KingQuestion[]; seen: string | null }
 
 const SEEN = 'mrmak.mobile.king-seen'
-let state: KingState = { loaded: false, error: '', agent: '', exchanges: [], seen: localStorage.getItem(SEEN) }
+let state: KingState = { loaded: false, error: '', agent: '', exchanges: [], questions: [], seen: localStorage.getItem(SEEN) }
 const listeners = new Set<() => void>()
 const update = (value: Partial<KingState>) => { state = { ...state, ...value }; listeners.forEach(listener => listener()) }
 export const useKing = () => useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener) } }, () => state)
@@ -28,9 +29,9 @@ export async function loadKing() {
   try {
     do {
       again = false
-      const { agent, exchanges } = await mobileApi<Pick<KingState, 'agent' | 'exchanges'>>('/king')
+      const { agent, exchanges, questions } = await mobileApi<Pick<KingState, 'agent' | 'exchanges' | 'questions'>>('/king')
       const first = !state.loaded
-      update({ agent, exchanges, loaded: true, error: '' })
+      update({ agent, exchanges, questions: questions || [], loaded: true, error: '' })
       // Answers from before this phone knew King are not news.
       if (first && !state.seen) kingSeen()
     } while (again)
@@ -42,4 +43,6 @@ export async function askKing(message: { requestId: string; text: string; images
   const accepted = await mobileApi<KingExchange>('/king', message)
   if (!state.exchanges.some(item => item.id === accepted.id)) update({ exchanges: [...state.exchanges, accepted] })
 }
+/** Yes or no to what King asks before he ends or removes something. */
+export async function answerKing(id: string, yes: boolean) { try { await mobileApi('/king/answer', { id, yes }) } finally { void loadKing() } }
 onMobileEvent(event => { if (event.type === 'connected' || event.type === 'king') void loadKing() })

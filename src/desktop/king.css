@@ -135,3 +135,11 @@ html[data-workspace-theme] .desktop-root .king-compose textarea:focus-visible{ou
 .king-launcher .head-alert{left:auto;top:-3px;right:-3px}
 .king.is-live .king-launcher button:first-child{border-color:var(--king-gold)}
 @media(max-width:470px){.king-tabs button{padding:0 7px}.king-talk span:last-child{display:none}}
+
+/* King waits for a yes or no before he ends, drops or removes something. */
+.king-question-scrim{z-index:400}
+.king-question strong{display:block;font-size:17px;line-height:1.35;color:var(--text-bright);overflow-wrap:anywhere}
+.king-question p{margin:9px 0 0;font-size:13px;line-height:1.55;color:var(--text);overflow-wrap:anywhere}
+.king-question p.king-question-error{color:var(--amber)}
+.king-question>div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:9px;margin-top:18px}
+.king-question>div button{width:auto;min-width:84px;min-height:38px}

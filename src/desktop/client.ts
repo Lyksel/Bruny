@@ -19,7 +19,7 @@ const listeners = new Set<() => void>()
 const events = new Set<(event: ServiceEvent) => void>()
 let state: DesktopState = {
   ready: false, connected: false, error: null, repo: '', contentBase: '', agents: [], accounts: [], sessions: [], selectedId: null, notices: [],
-  settings: { defaultAgent: 'codex', defaultBypass: false }, coordinator: 'idle', voice: { configured: false, owner: null }, operations: [], preview: null, voiceHistory: [],
+  settings: { defaultAgent: 'codex', defaultBypass: false }, coordinator: 'idle', voice: { configured: false, owner: null }, operations: [], kingQuestions: [], preview: null, voiceHistory: [],
   view: surface === 'chats' ? 'chat' : 'workspace', settingsPage: null, onTop: false,
 }
 let socket: WebSocket | null = null
@@ -160,6 +160,7 @@ function connect() {
     }
     if (event.type === 'service-error') reportError(event.error || 'Connection error')
     if (event.type === 'coordinator-state') update({ coordinator: event.state || 'idle' })
+    if (event.type === 'king-questions') update({ kingQuestions: event.questions || [] })
     if (event.type === 'coordinator-result' && event.operation) {
       const operation = event.operation
       update({ operations: [...state.operations.filter(item => item.id !== operation.id), operation].slice(-50) })

@@ -4,8 +4,9 @@ import remarkGfm from 'remark-gfm'
 import { Crown, Icon } from '../desktop/Icons'
 import { linkTarget } from '../components/messageLinks'
 import { MobileError, uploadMobileImage, useMobile } from './client'
-import { askKing, kingBusy, kingSeen, lastAnswer, loadKing, useKing, type KingExchange, type KingLink } from './king'
+import { answerKing, askKing, kingBusy, kingSeen, lastAnswer, loadKing, useKing, type KingExchange, type KingLink } from './king'
 import VoiceInput from './VoiceInput'
+import KingQuestion from '../components/KingQuestion'
 import './mobile-king.css'
 
 const DRAFT = 'mrmak.mobile.draft.king'
@@ -21,10 +22,10 @@ const suggestions = ['What needs me right now?', 'What are my chats working on?'
 
 /** King above the chats: what he is doing, and the start of his last answer. */
 export function KingCard({ open }: { open: () => void }) {
-  const { exchanges, seen } = useKing(), busy = kingBusy(exchanges), last = lastAnswer(exchanges), fresh = !!last && last.id !== seen
-  return <button className={`mobile-chat-card mobile-king-card ${busy ? 'working' : ''}`} onClick={open} aria-label={`King, ${busy ? 'working' : fresh ? 'new answer' : 'ready'}`}>
+  const { exchanges, questions, seen } = useKing(), asks = questions.length > 0, busy = kingBusy(exchanges), last = lastAnswer(exchanges), fresh = !!last && last.id !== seen
+  return <button className={`mobile-chat-card mobile-king-card ${busy ? 'working' : ''}`} onClick={open} aria-label={`King, ${asks ? 'needs your answer' : busy ? 'working' : fresh ? 'new answer' : 'ready'}`}>
     <span className="mobile-agent-icon"><Crown size={26} />{fresh && <i />}</span>
-    <span className="mobile-card-copy"><strong>King</strong><small><span className={`mobile-state ${busy ? 'working' : ''}`}>{busy ? 'Working' : fresh ? 'New answer' : 'Ready'}</span></small><p>{last?.result ? plain(last.result.slice(0, 300)) : 'Runs your chats for you. Tell him what to do.'}</p></span><Icon name="arrow" size={15} />
+    <span className="mobile-card-copy"><strong>King</strong><small><span className={`mobile-state ${busy ? 'working' : ''}`}>{asks ? 'Needs your answer' : busy ? 'Working' : fresh ? 'New answer' : 'Ready'}</span></small><p>{last?.result ? plain(last.result.slice(0, 300)) : 'Runs your chats for you. Tell him what to do.'}</p></span><Icon name="arrow" size={15} />
   </button>
 }
 
@@ -101,6 +102,7 @@ export default function KingView({ openLink }: { openLink: (link: KingLink) => v
       {king.exchanges.map((item, index) => <Exchange key={item.id} item={item} first={!index || day(item.at) !== day(king.exchanges[index - 1].at)} open={openLink} />)}
       {!king.exchanges.length && (king.loaded ? <div className="mobile-king-empty"><Crown size={54} /><h2>One message. All your agents.</h2><p>King finds chats, starts new ones, passes on what you write and tells you what needs you.</p>{suggestions.map(text => <button key={text} disabled={locked} onClick={() => suggest(text)}>{text.trim()}{text.endsWith(' ') && '…'}</button>)}</div> : !king.error && <p className="mobile-history-note">Loading the conversation…</p>)}
     </div>{showJump && <button className="mobile-jump-latest" onClick={() => { follow.current = true; setShowJump(false); toEnd() }}><Icon name="down" size={16} />Jump to latest</button>}</div>
+    {king.questions[0] && <KingQuestion key={king.questions[0].id} question={king.questions[0]} answer={yes => answerKing(king.questions[0].id, yes)} primary="mobile-king-yes" secondary="mobile-king-no" />}
     {king.error && connected && <p className="mobile-error" role="alert">{king.error}<button onClick={() => void loadKing()}>Try again</button></p>}
     <form className="mobile-composer mobile-king-composer" onSubmit={event => { event.preventDefault(); void send() }}>
       {!!draft.images.length && <div className="mobile-image-chips">{draft.images.map(image => <span key={image.id}><Icon name="attach" size={13} /><span>{image.name}</span><button type="button" aria-label={`Remove ${image.name}`} disabled={locked} onClick={() => setDraft({ ...draft, images: draft.images.filter(item => item.id !== image.id) })}>×</button></span>)}</div>}

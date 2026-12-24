@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { dismissError, openSettings, sendEvent, startDesktop, surface, useDesktopPart } from './client'
+import { api, dismissError, openSettings, sendEvent, startDesktop, surface, useDesktopPart } from './client'
 import VoiceDock from './VoiceDock'
+import KingQuestion from '../components/KingQuestion'
 import { Icon, Nose } from './Icons'
 import './desktop.css'
 import './bruny.css'
@@ -23,7 +24,7 @@ function useAwake() {
 }
 
 export default function DesktopApp() {
-  const { ready, connected, error, settingsPage } = useDesktopPart(state => ({ ready: state.ready, connected: state.connected, error: state.error, settingsPage: state.settingsPage }))
+  const { ready, connected, error, settingsPage, question } = useDesktopPart(state => ({ question: state.kingQuestions[0], ready: state.ready, connected: state.connected, error: state.error, settingsPage: state.settingsPage }))
   const awake = useAwake()
   useEffect(() => { if (awake) void startDesktop() }, [awake])
   useEffect(() => {
@@ -36,6 +37,7 @@ export default function DesktopApp() {
     <Suspense fallback={<div className="desktop-boot"><Nose size={50} /></div>}>{surface === 'chats' ? <Chats /> : <WorkspaceView />}</Suspense>
     {surface !== 'chats' && settingsPage && <Suspense fallback={null}><ChatSettings page={settingsPage} close={() => openSettings(null)} /></Suspense>}
     {error && <div className="desktop-error" role="alert"><span>{error}</span><button onClick={dismissError} aria-label="Dismiss error"><Icon name="close" size={16} /></button></div>}
+    {question && <div className="desk-scrim king-question-scrim"><div className="desk-dialog"><KingQuestion key={question.id} question={question} answer={yes => api('/coordinator/answer', { id: question.id, yes })} primary="desk-primary" secondary="desk-secondary" /></div></div>}
     {!connected && <div className="desktop-offline">Reconnecting to the local service…</div>}
     {surface !== 'chats' && <VoiceDock />}
   </div>

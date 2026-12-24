@@ -337,7 +337,8 @@ export class MobileGateway {
         if (method === 'GET' && route === '/mobile/api/dictation') return json(response, 200, await this.dictation.status());
         if (method === 'POST' && route === '/mobile/api/dictation') return json(response, 200, await this.chooseDictation(data.provider));
         if (method === 'POST' && route === '/mobile/api/transcribe') return json(response, 200, await this.dictation.transcribe(request, device.id, () => this.active && this.state.devices.some(item => item.id === device.id && this.validDevice(item))));
-        if (this.king && route === '/mobile/api/king' && ['GET', 'POST'].includes(method)) return mutation ? json(response, 202, this.king.ask(device, data)) : json(response, 200, this.king.view());
+        if (this.king && route === '/mobile/api/king' && ['GET', 'POST'].includes(method)) return mutation ? json(response, 202, this.king.ask(device, data)) : json(response, 200, this.king.view(device));
+        if (this.king && route === '/mobile/api/king/answer' && method === 'POST') return json(response, 200, this.king.answer(device, data));
         if (method === 'GET' && route === '/mobile/api/reports') return json(response, 200, await this.reports.list());
         const cover = /^\/mobile\/api\/reports\/([^/]+)\/cover$/.exec(route);
         if (cover && ['GET', 'HEAD'].includes(method)) return await this.reports.serveCover(request, response, cover[1]);

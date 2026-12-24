@@ -141,3 +141,16 @@ test('a phone that is disconnected meanwhile gets nothing more done', async t =>
   assert.equal(late.success, false); assert.match(late.text, /disconnected/); assert.equal(one.name, 'Boss Fight');
   assert.equal(requestPhone('from-the-window'), null); assert.equal(requestPhone(`phone:${phone.id}:${phone.id}`), phone.id);
 });
+
+test('closing everywhere from the phone needs a yes on that phone', async t => {
+  const { service, native, chat, king, request, pair, answer } = await fixture(t), phone = await pair(), other = await pair(), one = chat(), requestId = randomUUID();
+  let outcome; king.turn = async call => { outcome = await call('close_chat', { id: one.id, everywhere: true }); return 'Finished.'; };
+  const ask = async id => { await request('/king', { requestId: id, text: 'Close it everywhere' }, phone.cookie); for (let i = 0; i < 200; i++) { const { questions } = (await request('/king', undefined, phone.cookie)).data; if (questions.length) return questions[0]; await new Promise(resolve => setTimeout(resolve, 10)); } throw new Error('No question.'); };
+  const question = await ask(requestId); assert.match(question.title, /Boss Fight.*everywhere/);
+  assert.deepEqual((await request('/king', undefined, other.cookie)).data.questions, []); assert.equal(native.length, 0, 'the window stays as it is');
+  assert.equal((await request('/king/answer', { id: question.id, yes: true }, other.cookie)).status, 409); assert.equal((await request('/king/answer', { id: question.id, yes: true })).status, 401);
+  const state = await (await fetch(`${service.origin}/api/bootstrap`, { headers: { Authorization: `Bearer ${service.token}` } })).json(); assert.deepEqual(state.kingQuestions, []);
+  assert.equal((await request('/king/answer', { id: question.id, yes: false }, phone.cookie)).status, 200); await answer(phone, requestId);
+  assert.equal(outcome.success, false); assert.match(outcome.text, /said no/); assert.equal(one.open, true);
+  const again = randomUUID(), second = await ask(again); await request('/king/answer', { id: second.id, yes: true }, phone.cookie); await answer(phone, again); assert.equal(outcome.success, true);
+});

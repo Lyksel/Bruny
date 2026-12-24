@@ -36,6 +36,7 @@ export default function VoiceDock() {
   useEffect(() => onServiceEvent(event => {
     if (event.type === 'disconnected') liveVoice.disconnect()
     if (event.type === 'notice' && event.notice) liveVoice.announce(`Verified terminal event: ${event.notice.text}. This does not by itself confirm that the project task succeeded.`)
+    if (event.type === 'king-questions' && event.questions?.length) liveVoice.announce(`A yes or no question waits on the screen: ${event.questions[0].title} Only a click answers it, not the voice. Tell the user briefly.`)
     if (['session', 'navigate', 'connected'].includes(event.type)) liveVoice.context()
   }), [])
   useEffect(() => { const box = scroller.current; if (panel && tab === 'conversation' && box) box.scrollTop = box.scrollHeight }, [live.captions, state.operations, pending, working, panel, tab])

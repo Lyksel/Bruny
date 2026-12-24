@@ -5,7 +5,7 @@ import { AgentLogo, Icon } from './Icons'
 import { isWindows } from './platform'
 import type { SetupInfo, SetupItem } from './types'
 
-const states: Record<SetupItem['state'], string> = { ready: 'Ready', 'sign-in': 'Sign in', missing: 'Missing', unknown: 'Installed' }
+const states: Record<SetupItem['state'], string> = { ready: 'Ready', 'sign-in': 'Sign in', missing: 'Missing', outdated: 'Update', unknown: 'Installed' }
 
 function Command({ label, text }: { label: string; text: string }) {
   const [copied, setCopied] = useState(false)
@@ -26,7 +26,7 @@ export default function SetupSection() {
   const row = (item: SetupItem) => <article key={item.id} className="setup-item" data-setup={item.id} data-state={item.state}>
     <header>{item.agent ? <AgentLogo agent={item.agent} size={20} /> : <Icon name={item.id === 'git' ? 'terminal' : 'computer'} size={20} />}<strong>{item.label}</strong><em>{states[item.state]}</em></header>
     <p>{item.note}</p>
-    {item.command && <Command label="1. Install it" text={item.command} />}
+    {item.command && <Command label={item.state === 'outdated' ? 'Update it' : '1. Install it'} text={item.command} />}
     {item.signIn && (item.account ? <div className="setting-actions"><button type="button" className="desk-primary" onClick={() => openSettings('accounts')}>Sign in under Accounts</button></div> : <Command label="Sign in" text={item.signIn} />)}
     {item.command && item.agent && <p>2. Come back here. Bruny finds it without a restart and shows how to sign in.</p>}
     {item.state !== 'ready' && item.guide && <p><a href={item.guide} target="_blank" rel="noreferrer">Official guide</a></p>}

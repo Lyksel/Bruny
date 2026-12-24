@@ -47,6 +47,16 @@ test('setup says what other computers lack', async t => {
   assert.deepEqual([tower.state, tower.note, tower.optional], ['missing', 'Tower is not reachable.', false]);
 });
 
+test('a Git that is too old is named, here and on another computer', { skip: isWindows && 'needs a shell script as git' }, async t => {
+  const { base, env } = await computer(t, { claude: 0 }), places = [{ id: 'a', name: 'Mini' }, { id: 'b', name: 'Tower' }];
+  const remote = { places: () => places, status: async place => ({ ...place, reachable: true, continues: true, agents: ['claude'], error: null, git: place.id === 'a' ? 'git version 2.34.1' : 'git version 2.53.0' }) };
+  const check = async version => { await writeFile(path.join(base, 'bin', 'git'), `#!/bin/sh\necho "git version ${version}"\n`); await chmod(path.join(base, 'bin', 'git'), 0o755); const { items } = await setupInfo({ env, settings: { defaultAgent: 'claude', computers: places }, remote }); return id => items.find(item => item.id === id); };
+  const old = await check('2.30.2');
+  assert.deepEqual([old('git').state, old('git').optional], ['outdated', false]); assert.match(old('git').note, /Git 2\.30\.2 on this computer is too old.*2\.38/);
+  assert.deepEqual([old('computer:a').state, old('computer:a').optional], ['outdated', false]); assert.match(old('computer:a').note, /Git 2\.34\.1 on Mini is too old/);
+  assert.equal(old('computer:b').state, 'ready'); assert.equal((await check('2.38.0'))('git').state, 'ready');
+});
+
 test('MCP reads the servers of the project it is asked about', async t => {
   const { base } = await computer(t, {}), folders = ['bruny', 'game'].map(name => path.join(base, name));
   for (const folder of folders) { await mkdir(folder); await writeFile(path.join(folder, '.mcp.json'), JSON.stringify({ mcpServers: { [`${path.basename(folder)}-tools`]: { url: 'https://example.test/mcp' } } })); }

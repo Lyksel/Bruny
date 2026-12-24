@@ -108,7 +108,9 @@ default. Model access depends on your account.
 **King**, the crown in Chats, takes typed and spoken requests. King can do nearly everything
 you do by hand in Bruny, such as starting a chat on another computer, and hands larger
 tasks to a worker. Raising chat permissions, approving a phone and entering sign-in codes
-stay with you. Direct actions stay quick; a visible worker handles deliverables.
+stay with you. Before King quits Bruny, stops a chat, closes one everywhere, goes back in one,
+moves a file to the recycle bin or removes an account, Bruny itself asks **Yes** or **No**. Only
+your click counts; without one within two minutes nothing happens. Direct actions stay quick; a visible worker handles deliverables.
 Task-specific voice requests can use medium, high or xhigh effort. A direct
 request to open a new chat uses the same `xhigh` default as the **+** button.
 Max requires an explicit request. The app reports tool results before calling

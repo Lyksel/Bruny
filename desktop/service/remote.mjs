@@ -8,7 +8,7 @@ import { AGENTS, agentArguments, claudeArguments } from './agents.mjs';
 import { antigravityLogPath } from './antigravity.mjs';
 import { readCodexMetadata } from './codex-history.mjs';
 import { opencodeStatePath } from './opencode.mjs';
-import { git, inspect, integrate, repositoryRoot } from './project-git.mjs';
+import { git, inspect, integrate, repositoryRoot, oldGit, oldGitNote } from './project-git.mjs';
 import { parseListing, placeFiles, receiveFiles, storable } from './remote-files.mjs';
 import { ATTACHED, FIND, HOOKS, LIST_FILES, SEND_FILES, TRANSCRIPT, closeScript, exchangeScript, followScript, historyScript, posix, presentScript, startScript, values, watchScript } from './remote-scripts.mjs';
 import { isWindows, resolveCommand } from './platform.mjs';
@@ -88,6 +88,8 @@ export function rolloutCopies(session) {
 }
 export const mirrorFile = (session, nativeId = session.nativeId) => path.join(session.mirrorDir, `${nativeId}.jsonl`);
 
+const besideText = files => files.length === 1 ? `${files[0]} was added next to a different version here.` : `${files.length} files were added next to different versions here.`;
+
 // Reads one block of LIST_CHATS. What is written there is data of another computer: every
 // value is checked before it becomes a tab or a path.
 const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -143,8 +145,20 @@ export class RemoteComputer {
     const projects = [...this.projects.values()].filter(item => byKey.has(placeKey(item)) && existsSync(item.top));
     return {
       computers: places.map(place => ({ ...place, others: this.others(place), reachable: this.reach.get(placeKey(place)) ?? null, running: projects.filter(item => placeKey(item) === placeKey(place)).reduce((sum, item) => sum + (item.live?.length || 0), 0) })),
-      projects: projects.map(({ top, state, message, lastAt, live, details, news, ...item }) => ({ path: top, name: path.basename(top), computer: byKey.get(placeKey(item)).id, state: state || null, message: message || null, lastAt: lastAt || null, running: !!live?.length, details: details || null, news: news || null })),
+      projects: projects.map(({ top, state, message, lastAt, live, details, news, beside, ...item }) => ({ path: top, name: path.basename(top), computer: byKey.get(placeKey(item)).id, state: state || null, message: message || null, lastAt: lastAt || null, running: !!live?.length, details: details || null, news: news || null, beside: this.besideNotice(top, beside) })),
     };
+  }
+  // Another version of a file was put next to the one here. The next exchange has nothing to say
+  // about it, so this stays by itself until the person has seen it, also after a restart.
+  besideNotice(top, beside) {
+    const files = (beside?.files || []).filter(file => existsSync(path.join(top, file)));
+    return files.length ? { files, at: beside.at, text: besideText(files) } : null;
+  }
+  // `at` names the notice that was on the screen: one that came later stays.
+  dismissBeside(top, place, at) {
+    const entry = this.entry(top, place);
+    if (entry?.beside && entry.beside.at === at) this.note(entry, { beside: null });
+    return this.overview();
   }
   note(remote, values) {
     const key = this.key(remote), known = this.projects.get(key);
@@ -190,10 +204,10 @@ export class RemoteComputer {
     const key = placeKey(place);
     let check = this.checks.get(key);
     if (!check || Date.now() - check.at > 15_000) {
-      const value = this.run(place, `${FIND}echo "git=$(command -v git)"; echo "tmux=$(command -v tmux)"; for name in ${CLIS.map(item => item.command).join(' ')}; do find_cli $name; [ -z "$cli" ] || echo "$name=yes"; done`, { timeout: 20_000 }).then(text => {
+      const value = this.run(place, `${FIND}echo "git=$(git --version 2>/dev/null)"; echo "tmux=$(command -v tmux)"; for name in ${CLIS.map(item => item.command).join(' ')}; do find_cli $name; [ -z "$cli" ] || echo "$name=yes"; done`, { timeout: 20_000 }).then(text => {
         const found = values(text), agents = CLIS.filter(item => found[item.command]).map(item => item.id);
         const error = !found.git ? `Install Git on ${place.host} first.` : !agents.length ? `No agent is installed on ${place.host} yet. Install one there first.` : null;
-        return { reachable: !error, continues: !!found.tmux, agents, error };
+        return { reachable: !error, continues: !!found.tmux, agents, error, git: found.git || null };
       }, error => ({ reachable: false, agents: [], error: error.message }));
       check = { at: Date.now(), value }; this.checks.set(key, check);
     }
@@ -215,7 +229,7 @@ echo "free=$(awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo 2>/dev/null
 echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { timeout: 60_000 }));
     this.checks.delete(placeKey(place));
     const agents = CLIS.filter(item => found[item.command]).map(item => ({ id: item.id, label: item.label, version: found[item.command].slice(0, -1) || null, ...(item.id === 'claude' && { signedIn: found.signed === 'yes' }) }));
-    return { ...place, os: place.system === 'windows' ? 'Windows' : found.os === 'Darwin' ? 'macOS' : found.os || null, git: found.git || null, agents, tmux: found.tmux || null, memory: Number(found.memory) || null, free: Number(found.free) || null, cores: Number(found.cores) || null };
+    return { ...place, os: place.system === 'windows' ? 'Windows' : found.os === 'Darwin' ? 'macOS' : found.os || null, git: found.git || null, gitNote: oldGit(found.git) ? oldGitNote(found.git, place.host) : null, agents, tmux: found.tmux || null, memory: Number(found.memory) || null, free: Number(found.free) || null, cores: Number(found.cores) || null };
   }
 
   async root(folder) {
@@ -413,9 +427,10 @@ echo "cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null)"`, { t
       }
     } finally { await rm(staging, { recursive: true, force: true }).catch(() => {}); }
     const unnamed = fresh.length - wanted.length, beside = placed.filter(item => item.beside);
-    this.note(remote, { files: failed.length ? null : sum });
+    const unseen = beside.length ? [...new Set([...(this.projects.get(this.key(remote))?.beside?.files || []), ...beside.map(item => item.path)])] : null;
+    this.note(remote, { files: failed.length ? null : sum, ...(unseen && { beside: { files: unseen, at: new Date().toISOString() } }) });
     const message = [
-      beside.length && `${beside.length === 1 ? beside[0].path : `${beside.length} files`} was added next to a different version here.`.replace(/^(\d+ files) was/, '$1 were'),
+      beside.length && besideText(beside.map(item => item.path)),
       failed.length && `${counted(failed.length, 'file')} could not be written: ${failed[0].path} (${failed[0].error})`,
       unnamed && `${counted(unnamed, 'file')} on ${host} cannot be stored here because of the name: ${fresh.find(item => !storable(item.name)).name}`,
       nested.length && `${nested.slice(0, 3).join(', ')} is a separate Git project on ${host} and stays there.`,

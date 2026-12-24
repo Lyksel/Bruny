@@ -10,6 +10,7 @@ import { Sessions, sessionNews, surfaceView } from './sessions.mjs';
 import { AlwaysOn, clonedProjects } from './always-on.mjs';
 import { Coordinator, openChatArguments } from './coordinator.mjs';
 import { checkedAnswers, computerId, kingAction, typingActions } from './king-actions.mjs';
+import { KingQuestions, kingQuestion } from './king-questions.mjs';
 import { coordinatorAgents } from './coordinator-agents.mjs';
 import { coordinatorModels, listCoordinatorModels } from './coordinator-models.mjs';
 import { Files, serveFile } from './files.mjs';
@@ -32,7 +33,7 @@ import { KnowledgeManager, MarkdownKnowledgeProvider } from './knowledge/provide
 import { IntegrationManager } from './integrations/manager.mjs';
 import { MobileDictation } from './mobile-dictation.mjs';
 import { MobileGateway } from './mobile.mjs';
-import { MobileKing } from './mobile-king.mjs';
+import { MobileKing, requestPhone } from './mobile-king.mjs';
 import { ConversationTranscripts } from './mobile-transcript.mjs';
 import { ConversationMedia } from './conversation-media.mjs';
 import { projectKey, recentProjects } from './recent-projects.mjs';
@@ -52,7 +53,7 @@ import { VoiceSetup } from './voice-setup.mjs';
 
 const listen = server => new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)); });
 
-export async function createService({ repo, uiDir, stateDir, token = secret(), native = () => {}, restoreSessions = false, mcpOptions, mobileOptions, remoteOptions, accountsRoot, voiceSetupOptions, alwaysOn: hub }) {
+export async function createService({ repo, uiDir, stateDir, token = secret(), native = () => {}, restoreSessions = false, mcpOptions, mobileOptions, remoteOptions, accountsRoot, voiceSetupOptions, kingOptions, alwaysOn: hub }) {
   repo = await realpath(repo);
   stateDir ||= path.join(repo, '.mrmak');
   const dictation = mobileOptions?.dictation || new MobileDictation(repo);
@@ -140,7 +141,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   let voiceOwner = null;
   let closing = false;
   const clients = new Set();
-  let mobile;
+  let mobile, mobileKing;
   const notices = [];
   const send = (ws, type, value) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type, ...value })); };
   const broadcast = (type, value) => { for (const ws of clients) send(ws, type, value); };
@@ -315,6 +316,18 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
     sessions.input(id, attachmentText(session.remote ? await remote.paths(session, verified) : verified, session.agent), { coordinator, submit: false });
     return { attached: verified, submitted: false };
   };
+  // Before King ends, drops or removes something the person answers yes or no: in the window, or
+  // on the phone the request came from.
+  const fromWindow = operationId => !requestPhone(operationId);
+  const questions = new KingQuestions({ ...kingOptions, changed: () => { broadcast('king-questions', { questions: questions.list(fromWindow) }); mobileKing?.changed(); } });
+  const accountName = (agent, id) => accounts.list().find(item => item.agent === agent && item.id === id)?.name || (() => { throw new Error('This account does not exist.'); })();
+  const confirmed = async (name, args, operationId) => {
+    const question = kingQuestion(name, args, { chat: id => sessions.get(id).name, account: accountName });
+    if (!question) return;
+    const answer = questions.ask(question, operationId);
+    if (fromWindow(operationId)) native({ type: 'window', action: 'show', window: 'chats' });
+    await answer;
+  };
   // King takes the same routes as the buttons in the window.
   const kingContext = {
     settings: () => settings, kingAgent: () => coordinator.agent,
@@ -335,6 +348,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         if (target.agent === 'shell') throw new Error('Use the local shell directly. Bruny can send tasks only to agent chats.');
         if (target.bypass && settings.defaultBypass !== true) throw new Error('This chat uses bypass permissions. Send the task directly, or enable bypass yourself in Settings before using Bruny to control it.');
       }
+      await confirmed(name, args || {}, operationId);
       switch (name) {
         case 'list_chats': return tabs();
         case 'search_history': return history(args.query || '').slice(0, 70);
@@ -393,8 +407,9 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
     if (images.length) return coordinator.ask({ ...data, images });
     return await quick.ask(data) || coordinator.ask({ ...data, images });
   };
-  const mobileKing = new MobileKing({ coordinator, quick, ask: askMak, gateway: () => mobile, services: { settings: () => settings, startChat, resumeChat, closeChat, onPhone: id => sessions.onPhone(id), uploadedImages: paths => attachments.coordinatorImages(paths) } });
+  mobileKing = new MobileKing({ coordinator, quick, ask: askMak, gateway: () => mobile, questions, services: { confirmed, settings: () => settings, startChat, resumeChat, closeChat, onPhone: id => sessions.onPhone(id), uploadedImages: paths => attachments.coordinatorImages(paths) } });
   coordinator.on('state', state => broadcast('coordinator-state', { state }));
+  coordinator.on('result', operation => questions.end(operation.id));
   coordinator.on('result', operation => broadcast('coordinator-result', { operation }));
   coordinator.on('error-detail', error => broadcast('service-error', { error }));
   const news = sessionNews();
@@ -470,7 +485,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         }
         if (method === 'GET' && url.pathname === '/api/bootstrap') {
           const keys = parseEnv(await readFile(path.join(repo, '.env'), 'utf8').catch(() => ''));
-          return json(response, 200, { repo, contentBase: `${files.origin}/view/${files.repoGrant}`, agents: refreshAgents(), accounts: accounts.list(), sessions: listed(), settings, remote: remote.overview(), selectedId, notices, coordinator: coordinator.state, coordinatorAgent: coordinator.agent, voice: { configured: !!(keys.OPENAI_API_KEY || keys.OPENAI_KEY || process.env.OPENAI_API_KEY), owner: voiceOwner }, voiceHistory, operations: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-30) });
+          return json(response, 200, { repo, contentBase: `${files.origin}/view/${files.repoGrant}`, agents: refreshAgents(), accounts: accounts.list(), sessions: listed(), settings, remote: remote.overview(), selectedId, notices, kingQuestions: questions.list(fromWindow), coordinator: coordinator.state, coordinatorAgent: coordinator.agent, voice: { configured: !!(keys.OPENAI_API_KEY || keys.OPENAI_KEY || process.env.OPENAI_API_KEY), owner: voiceOwner }, voiceHistory, operations: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-30) });
         }
         if (method === 'GET' && url.pathname === '/api/workspace') return json(response, 200, await registry());
         if (method === 'POST' && url.pathname === '/api/workspace/cards') return json(response, 201, await cards.create(data));
@@ -658,6 +673,8 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           else await remote.collectAll(remote.place(data.computer));
           return json(response, 200, remote.overview());
         }
+        // The notice about files that were put next to other versions has been read.
+        if (method === 'POST' && url.pathname === '/api/remote/seen') return json(response, 200, remote.dismissBeside(String(data.path || ''), remote.place(data.computer), data.at));
         if (method === 'POST' && url.pathname === '/api/groups/by-project') {
           const result = await sessions.toggleProjectGroups();
           settings.autoGroupTabs = sessions.active().length ? sessions.projectGrouped() : settings.autoGroupTabs === false;
@@ -747,6 +764,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           const file = await realpath(path.resolve(data.path));
           native({ type: 'reveal', path: file }); return json(response, 200, { requested: true });
         }
+        if (method === 'POST' && url.pathname === '/api/coordinator/answer') return json(response, 200, questions.answer(data.id, data.yes, fromWindow));
         if (method === 'POST' && url.pathname === '/api/coordinator') return json(response, 200, await askMak(data));
         if (method === 'GET' && url.pathname === '/api/coordinator/models') return json(response, 200, { models: await listCoordinatorModels(url.searchParams.get('agent') || coordinator.agent, { repo, fresh: url.searchParams.get('fresh') === '1' }) });
         if (method === 'POST' && url.pathname === '/api/coordinator/prepare') { await coordinator.start(); return json(response, 200, { ready: true, agent: coordinator.agent, model: coordinator.model }); }
@@ -842,7 +860,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
       nativeMessage: event => nativeSettings.receive(event), reportFault,
       async close() {
         if (closing) return; closing = true; mcp.close(); nativeSettings.close(); await files.writes.catch(() => {});
-      watcher?.close(); clearTimeout(restoreTimer); coordinator.close(); clearTimeout(settingsTimer); await saveSettings(); await transcriptSave; await quick.saves; await workspace.writes;
+      watcher?.close(); clearTimeout(restoreTimer); questions.close(); coordinator.close(); clearTimeout(settingsTimer); await saveSettings(); await transcriptSave; await quick.saves; await workspace.writes;
       await voiceSetup.close(); await accounts.close(); dictation.close(); await mobile.close();
       for (const ws of wss.clients) ws.terminate();
       wss.close(); await sessions.close(); await remote.close();

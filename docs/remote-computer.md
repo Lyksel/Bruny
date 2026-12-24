@@ -8,7 +8,8 @@ Kimi work, as far as they are installed on that computer.
 
 ## Set up once per computer
 
-1. Install Git and the agents you want there, and sign in to each agent once.
+1. Install Git and the agents you want there, and sign in to each agent once. Combining
+   work needs Git 2.38 or newer on your computers; **Settings > What is missing** names an older one.
 2. Switch on SSH there:
    - **Linux:** install `openssh-server` and `tmux`.
    - **macOS:** System Settings > General > Sharing > **Remote Login**. Install `tmux`,
@@ -55,8 +56,8 @@ The chosen folder's project is what gets synchronized, not Bruny itself.
 - **A folder without Git:** choose the other computer yourself. **Set up sync** shows the size,
   lets you leave out large data, then creates a Git repository on this computer with
   a `.gitignore` and a first commit. It has no remote, so nothing goes to GitHub.
-- **Credentials:** new files such as `.env`, `*.pem` or `credentials.json` are
-  never committed automatically, on either computer.
+- **Credentials:** new files such as `.env`, `*.pem`, `*.key`, `.npmrc`, `.netrc` or
+  `credentials.json` are never committed automatically, on either computer.
 - **New commits:** before any new chat in a Git project, local ones included, Bruny
   pulls from the branch's upstream when nothing conflicts. **Pull new commits before a
   chat starts** turns this off.
@@ -128,7 +129,8 @@ GitHub; push when you have reviewed the work.
 
 Exports, renders, `.env` and other files that Git ignores are copied back too. A
 different file already on this computer is never replaced: the other version is added
-as `name.from-miniserver.ext` and kept out of commits. If you delete a copied file
+as `name.from-miniserver.ext` and kept out of commits. A notice above the footer names it
+until you press **Got it**, also after a restart. If you delete a copied file
 here, it does not return until it changes there.
 
 Not copied: `node_modules`, `.godot`, virtual environments and tool caches, which

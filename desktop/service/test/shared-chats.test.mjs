@@ -126,8 +126,9 @@ test('a chat is a tab on every device, survives a restart and closes on one devi
 // Programs of the server that the setup needs. They only touch the fixture's home folder.
 const STAND_INS = {
   // Starts what the unit names, as systemd would, and leaves the chats alone when it stops.
+  // Like systemd it returns only when the service has ended, so nothing is written after a removal.
   systemctl: `#!/bin/bash
-unit="$HOME/.config/systemd/user/bruny.service"; pidfile="$HOME/bruny.pid"; stop() { [ -f "$pidfile" ] && kill "$(cat "$pidfile")" 2>/dev/null; rm -f "$pidfile"; }
+unit="$HOME/.config/systemd/user/bruny.service"; pidfile="$HOME/bruny.pid"; stop() { [ -f "$pidfile" ] || return; p=$(cat "$pidfile"); kill "$p" 2>/dev/null; for i in {1..100}; do kill -0 "$p" 2>/dev/null || break; sleep 0.1; done; rm -f "$pidfile"; }
 case "$*" in
   *is-active*) [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null && echo active || echo inactive;;
   *restart*) stop; eval "nohup $(sed -n 's/^ExecStart=//p' "$unit") >\\"$HOME/journal\\" 2>&1 </dev/null &"; echo $! > "$pidfile";;

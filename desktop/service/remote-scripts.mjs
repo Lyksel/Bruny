@@ -17,23 +17,26 @@ export const FIND = `${TOOLS}find_cli() {
 export const TRANSCRIPT = id => `find "\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" -maxdepth 2 -name ${posix(`${id}.jsonl`)} 2>/dev/null | head -n 1`;
 export const values = text => Object.fromEntries(text.split('\n').map(item => /^([a-z]+)=(.*)$/.exec(item.trim())).filter(Boolean).map(match => [match[1], match[2]]));
 
-const PRIVATE_FILES = ["':(exclude,glob,icase)**/.env'", "':(exclude,glob,icase)**/.env.*'", ...['*.pem', '*.pfx', '*.p12', 'credentials.json', 'auth.json', 'token.json', 'tokens.json'].map(name => `':(exclude,glob,icase)**/${name}'`), ...['id_rsa', 'id_ed25519', 'id_ecdsa'].map(name => `':(exclude,glob)**/${name}'`)].join(' ');
+const PRIVATE_FILES = ["':(exclude,glob,icase)**/.env'", "':(exclude,glob,icase)**/.env.*'", ...['*.pem', '*.pfx', '*.p12', '*.key', '.npmrc', '.netrc', 'credentials.json', 'auth.json', 'token.json', 'tokens.json'].map(name => `':(exclude,glob,icase)**/${name}'`), ...['id_rsa', 'id_ed25519', 'id_ecdsa'].map(name => `':(exclude,glob)**/${name}'`)].join(' ');
 
 // Shared by the exchange and by Claude's own hooks there, so a commit made while this
 // computer is off is the same as one made for an exchange.
 //   lock DIR      one commit or exchange at a time; released when the shell ends
 //   save MESSAGE  commits the project in the current folder, without credentials
 //   alive ID      a chat's Claude is running; busy ID: in the middle of a turn
-const FUNCTIONS = `${TOOLS}run="$HOME/mrmak/.run"; sock="$run/tmux"
+export const FUNCTIONS = `${TOOLS}run="$HOME/mrmak/.run"; sock="$run/tmux"
 # A path as the programs on that computer write it.
 native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\\n' "$1"; fi; }
 lock() {
   l="$run/$(basename "$1").lock"; n=0
   while ! mkdir "$l" 2>/dev/null; do
+    # Without the folder, or when it cannot be written, no lock ever succeeds: every turn must
+    # count and end, or this loop keeps a processor busy for ever.
+    [ -d "$run" ] || { echo "The folder $run is gone." >&2; return 1; }
     p=$(cat "$l/pid" 2>/dev/null || :); n=$((n + 1))
-    if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then rm -rf "$l"
-    elif [ -z "$p" ] && [ "$n" -gt 25 ]; then rm -rf "$l"
-    elif [ "$n" -gt 300 ]; then echo "The project is busy there. Try again in a moment." >&2; return 1
+    if [ "$n" -gt 300 ]; then echo "The project is busy there. Try again in a moment." >&2; return 1
+    elif [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then rm -rf "$l"
+    elif [ -z "$p" ] && [ "$n" -gt 25 ]; then rm -rf "$l"; sleep 0.2
     else sleep 0.2; fi
   done
   echo $$ > "$l/pid"; trap 'rm -rf "$l"' EXIT; trap 'exit 1' HUP INT TERM

@@ -41,6 +41,12 @@
 - Ask about uncommitted changes before a remote chat, with an option to always commit them for that project. New files that look like credentials are left out.
 - Warn before starting or resuming a chat while the same project is open in a chat on the other computer.
 - Pull new commits before a new chat in a Git project when nothing conflicts. Turn it off in Settings.
+- Answer **Yes** or **No** before King quits Bruny, stops a chat, closes one everywhere, goes back in one, moves a file to the recycle bin or removes an account. Bruny asks, not the agent behind King, and no answer is a no. On the phone the question appears there.
+- Keep the notice about a different version that was added next to your file until you have seen it. The next sync used to clear it.
+- Name a Git older than 2.38, here or on another computer, under **What is missing**, and before work is combined instead of failing in the middle.
+- Never commit new `*.key`, `.npmrc` and `.netrc` files automatically, nor another computer's version of any credential file.
+- Fix a loop on the other computer that could keep a processor busy for ever when its folder was gone.
+- Update packages of the local service with known security problems.
 
 ## 0.6.6 - 2026-11-20
 

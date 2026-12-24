@@ -10,7 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createService } from '../server.mjs';
 import { resolveCommand } from '../platform.mjs';
-import { changes, privateFile, pullUpstream } from '../project-git.mjs';
+import { changes, gitNumber, oldGit, privateFile, pullUpstream } from '../project-git.mjs';
+import { FUNCTIONS } from '../remote-scripts.mjs';
 import { setUpProject, surveyFolder } from '../project-setup.mjs';
 import { besideName, parseListing, receiveFiles, storable } from '../remote-files.mjs';
 import { localPath, remoteAddress } from '../remote.mjs';
@@ -35,6 +36,8 @@ async function repository(folder) {
   git(folder, 'add', '-A'); git(folder, 'commit', '-q', '-m', 'first');
 }
 
+// Chats keep running in tmux by design, so a test ends the ones it started, or every run leaves some behind.
+const endTerminals = (...homes) => { for (const folder of homes) { const socket = path.join(folder, 'mrmak/.run/tmux'); if (existsSync(socket)) try { execFileSync('tmux', ['-S', socket, 'kill-server'], { stdio: 'ignore' }); } catch { /* No terminal is left. */ } } };
 async function fixture() {
   await mkdir(path.join(root, '.cache'), { recursive: true });
   const base = await mkdtemp(path.join(root, '.cache', 'remote-test-'));
@@ -63,7 +66,7 @@ async function fixture() {
   recordLocal();
   const local = data => request('/sessions', { agent: 'claude', cwd: project, location: 'local', ...data });
   const restart = async () => { await service.close(); service = await start(); recordLocal(); };
-  return { base, repo, home, project, get service() { return service; }, restart, local, started, request, setup, screen, open, settled, async close() { await service.close(); await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {}); } };
+  return { base, repo, home, project, get service() { return service; }, restart, local, started, request, setup, screen, open, settled, async close() { await service.close(); endTerminals(home, `${home}-office`); await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {}); } };
 }
 
 test('addresses cannot carry SSH options, and remote paths map into the local project', () => {
@@ -76,9 +79,41 @@ test('addresses cannot carry SSH options, and remote paths map into the local pr
 });
 
 test('files that look like credentials are left out of automatic commits', () => {
-  for (const file of ['.env', 'a/.env.local', 'key.pem', 'x/id_ed25519', 'credentials.json']) assert.ok(privateFile(file), file);
-  for (const file of ['.env.example', 'environment.ts', 'monkey.pem.md']) assert.ok(!privateFile(file), file);
+  for (const file of ['.env', 'a/.env.local', 'key.pem', 'x/id_ed25519', 'credentials.json', 'tls/server.key', 'SERVER.KEY', '.npmrc', 'web/.npmrc', '.netrc']) assert.ok(privateFile(file), file);
+  // Another computer's version next to it is just as private.
+  for (const file of ['.npmrc', '.netrc', 'id_rsa', 'credentials.json', 'tls/server.key', '.env']) for (const host of ['mini', 'mini.local', '192.168.1.5']) assert.ok(privateFile(besideName(file, host)), besideName(file, host));
+  for (const file of ['.env.example', 'environment.ts', 'monkey.pem.md', 'key', 'monkey', 'keys.ts', 'npmrc.md', 'notes.from-mini.md']) assert.ok(!privateFile(file), file);
   assert.deepEqual(changes('?? .env\0 M a.txt\0R  new.txt\0old.txt\0?? nested/\0D  gone.txt\0'), { dirty: ['a.txt', 'new.txt', 'gone.txt'], held: ['.env', 'nested/'], add: ['a.txt'] });
+});
+
+test('Git older than 2.38 is recognized, whatever system it comes from', () => {
+  for (const text of ['git version 2.37.9', 'git version 2.34.1', 'git version 1.8.3.1', 'git version 2.37.1 (Apple Git-137.1)', 'git version 2.9.0.windows.1']) assert.ok(oldGit(text), text);
+  for (const text of ['git version 2.38.0', 'git version 2.53.0', 'git version 2.47.0.windows.2', 'git version 3.0.0', 'git version 2.39.5 (Apple Git-154)', '', null]) assert.ok(!oldGit(text), String(text));
+  assert.equal(gitNumber('git version 2.47.0.windows.2'), '2.47.0');
+});
+
+test('an old Git says so and changes nothing, instead of failing in the middle', { skip: windows && 'needs a shell script as git' }, async () => {
+  const base = await mkdtemp(path.join(os.tmpdir(), 'mrmak-old-git-')), project = path.join(base, 'game'), bin = path.join(base, 'bin');
+  try {
+    await repository(project); git(project, 'checkout', '-qb', 'other'); await writeFile(path.join(project, 'a.txt'), 'a'); git(project, 'add', '-A'); git(project, 'commit', '-qm', 'theirs');
+    git(project, 'checkout', '-q', 'main'); await writeFile(path.join(project, 'b.txt'), 'b'); git(project, 'add', '-A'); git(project, 'commit', '-qm', 'mine');
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(), head = git(project, 'rev-parse', 'HEAD');
+    await mkdir(bin); await writeFile(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--version*) echo "git version 2.34.1"; exit 0;; *merge-tree*) exit 129;; esac\nexec '${real}' "$@"\n`); await chmod(path.join(bin, 'git'), 0o755);
+    const run = env => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `import { integrate } from ${JSON.stringify(new URL('../project-git.mjs', import.meta.url).href)}; console.log(JSON.stringify(await integrate(${JSON.stringify(project)}, 'other', 'mini/other')));`], { env, encoding: 'utf8' }));
+    const refused = run({ ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+    assert.equal(refused.state, 'blocked'); assert.match(refused.message, /Git 2\.34\.1 on this computer is too old.*2\.38 or newer/); assert.equal(git(project, 'rev-parse', 'HEAD'), head);
+    assert.equal(run(process.env).state, 'updated');
+  } finally { await rm(base, { recursive: true, force: true }); }
+});
+
+test('waiting for a project that is gone ends, and does not keep a processor busy', { skip: !bash && 'bash is not available' }, async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'mrmak-lock-'));
+  const lock = () => execFileSync(bash, ['-c', `${FUNCTIONS}\nlock mrmak/game && echo taken`], { env: { ...process.env, HOME: home }, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    assert.throws(lock, error => error.status === 1 && /is gone/.test(error.stderr));
+    await mkdir(path.join(home, 'mrmak/.run/game.lock'), { recursive: true }); assert.match(lock(), /taken/);
+    await mkdir(path.join(home, 'mrmak/.run/game.lock')); await writeFile(path.join(home, 'mrmak/.run/game.lock/pid'), '999999999'); assert.match(lock(), /taken/);
+  } finally { await rm(home, { recursive: true, force: true }); }
 });
 
 test('copied files keep their bytes, their place and other versions', async () => {
@@ -306,10 +341,12 @@ test('work done while this computer was off is collected without opening its cha
     // Meanwhile: a commit, an uncommitted file, an export, a secret and a dependency folder.
     await writeFile(path.join(clone, 'night.txt'), 'done\n'); git(clone, 'add', 'night.txt'); git(clone, 'commit', '-qm', 'night work');
     await writeFile(path.join(clone, 'late.txt'), 'open\n'); await writeFile(path.join(clone, '.env'), 'KEY=there\n'); await writeFile(path.join(clone, 'auth.json'), '{}');
+    await mkdir(path.join(clone, 'tls')); for (const file of ['.npmrc', '.netrc', 'tls/server.key']) await writeFile(path.join(clone, file), 'secret\n');
     await mkdir(path.join(clone, 'export')); await writeFile(path.join(clone, 'export', 'Größe 1.bin'), Buffer.alloc(200_000, 7)); await writeFile(path.join(clone, 'export', 'empty.txt'), '');
     await mkdir(path.join(clone, 'node_modules')); await writeFile(path.join(clone, 'node_modules', 'x.js'), '1');
     const { projects } = await app.request('/remote/collect', {});
-    assert.equal(projects.length, 1); assert.equal(projects[0].state, 'synced', projects[0].message); assert.match(projects[0].news.text, /^2 commits and 4 files from mini\./);
+    assert.equal(projects.length, 1); assert.equal(projects[0].state, 'synced', projects[0].message); assert.match(projects[0].news.text, /^2 commits and 7 files from mini\./);
+    assert.doesNotMatch(git(clone, 'ls-files'), /npmrc|netrc|\.key|auth\.json|\.env/);
     const here = file => readFile(path.join(app.project, file), 'utf8');
     assert.equal(await here('night.txt'), 'done\n'); assert.equal(await here('late.txt'), 'open\n');
     assert.deepEqual(await readFile(path.join(app.project, 'export', 'Größe 1.bin')), Buffer.alloc(200_000, 7)); assert.equal(await here('export/empty.txt'), '');
@@ -318,11 +355,19 @@ test('work done while this computer was off is collected without opening its cha
     assert.equal(existsSync(path.join(app.project, 'node_modules')), false); assert.equal(git(app.project, 'status', '--porcelain'), '');
     // Nothing is copied twice; a newer version replaces only the untouched copy.
     const news = projects[0].news.at;
-    assert.equal((await app.request('/remote/collect', {})).projects[0].news.at, news);
+    const [later] = (await app.request('/remote/collect', {})).projects;
+    assert.equal(later.news.at, news); assert.equal(later.message, null);
+    // The notice about the other version stays through every exchange and a restart, until it was seen.
+    assert.match(later.beside.text, /^\.env\.from-mini was added next to a different version here\.$/); assert.deepEqual(later.beside.files, ['.env.from-mini']);
+    await app.restart(); const [kept] = (await app.request('/remote/collect', {})).projects; assert.deepEqual(kept.beside, later.beside);
+    const seen = at => app.request('/remote/seen', { path: kept.path, computer: kept.computer, at });
+    assert.ok((await seen('2020-01-01T00:00:00.000Z')).projects[0].beside, 'a notice that was not on the screen stays');
+    assert.equal((await seen(kept.beside.at)).projects[0].beside, null); assert.equal((await app.request('/remote/collect', {})).projects[0].beside, null);
     await rm(path.join(app.project, 'export', 'empty.txt'));
     await writeFile(path.join(clone, '.env'), 'KEY=newer\n'); await utimes(path.join(clone, '.env'), 1e9, 1e9);
     await app.request('/remote/collect', {});
     assert.equal(await here('.env'), 'KEY=here\n'); assert.equal(await here('.env.from-mini'), 'KEY=newer\n');
+    assert.ok((await app.request('/remote/collect', {})).projects[0].beside, 'a newer version is news again');
     assert.equal(existsSync(path.join(app.project, 'export', 'empty.txt')), false, 'a file deleted here does not return');
   } finally { await app.close(); }
 });

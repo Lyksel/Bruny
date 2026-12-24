@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { accountAgents } from './accounts.mjs';
 import { AGENTS, commandPath, inventory, wrapCommand } from './agents.mjs';
 import { isMacOS, isWindows } from './platform.mjs';
+import { oldGit, oldGitNote } from './project-git.mjs';
 
 // How each agent's terminal program is installed and signed in, from its official
 // guide. Settings shows these lines and types them into a terminal; Bruny never runs
@@ -19,6 +20,8 @@ function runs(file, args, env, timeout = 15_000) {
   const command = wrapCommand(file, args);
   return new Promise(resolve => execFile(command.file, command.args, { env, windowsHide: true, timeout, maxBuffer: 512_000 }, error => resolve(!error ? 'yes' : typeof error.code === 'number' ? 'no' : 'unknown')));
 }
+
+const answer = (file, args, env) => { const command = wrapCommand(file, args); return new Promise(resolve => execFile(command.file, command.args, { env, windowsHide: true, timeout: 15_000 }, (error, stdout) => resolve(error ? '' : stdout.trim()))); };
 
 // The full path is used, so a line also works in a terminal opened before the install.
 const typed = (file, line) => {
@@ -43,12 +46,13 @@ export async function setupInfo({ env, settings, remote, accounts }) {
       : { ...base, state: 'unknown', signIn, note: `Installed. ${guide.hint || 'Its sign-in could not be checked.'}` };
   });
   const git = commandPath('git', env);
-  const tools = [Promise.resolve({ id: 'git', label: 'Git', guide: 'https://git-scm.com/downloads', optional: !settings.computers?.length, state: git ? 'ready' : 'missing', note: git ? 'Installed.' : 'Needed to run chats on another computer and to show changes in Files.', ...(!git && isWindows && { command: 'winget install --id Git.Git -e' }), ...(!git && isMacOS && { command: 'xcode-select --install' }) })];
+  const version = git ? await answer(git, ['--version'], env) : '', old = oldGit(version);
+  const tools = [Promise.resolve({ id: 'git', label: 'Git', guide: 'https://git-scm.com/downloads', optional: !settings.computers?.length, state: old ? 'outdated' : git ? 'ready' : 'missing', note: old ? oldGitNote(version) : git ? 'Installed.' : 'Needed to run chats on another computer and to show changes in Files.', ...(!git && isWindows && { command: 'winget install --id Git.Git -e' }), ...(old && isWindows && { command: 'winget upgrade --id Git.Git -e' }), ...(!git && isMacOS && { command: 'xcode-select --install' }) })];
   const computers = remote.places().map(async place => {
     const there = await remote.status(place), found = agents.filter(item => there.agents.includes(item.id)).map(item => item.label), absent = agents.filter(item => !there.agents.includes(item.id)).map(item => item.label);
-    const ready = there.reachable, usual = ready && !there.agents.includes(settings.defaultAgent) && AGENTS.find(item => item.id === settings.defaultAgent && item.id !== 'shell');
-    return { id: `computer:${place.id}`, label: place.name, optional: !usual && ready, state: ready ? usual ? 'missing' : 'ready' : 'missing',
-      note: !ready ? there.error : [`Installed there: ${found.join(', ')}.`, usual && `Your default agent, ${usual.label}, is missing there.`, absent.length && `Not there: ${absent.join(', ')}. Install them in a terminal on that computer.`, !there.continues && place.system !== 'windows' && 'Install tmux there to keep chats running while this computer is off.'].filter(Boolean).join(' ') };
+    const ready = there.reachable, old = ready && oldGit(there.git), usual = ready && !there.agents.includes(settings.defaultAgent) && AGENTS.find(item => item.id === settings.defaultAgent && item.id !== 'shell');
+    return { id: `computer:${place.id}`, label: place.name, optional: !usual && !old && ready, state: ready ? usual ? 'missing' : old ? 'outdated' : 'ready' : 'missing',
+      note: !ready ? there.error : [`Installed there: ${found.join(', ')}.`, usual && `Your default agent, ${usual.label}, is missing there.`, old && oldGitNote(there.git, place.name), absent.length && `Not there: ${absent.join(', ')}. Install them in a terminal on that computer.`, !there.continues && place.system !== 'windows' && 'Install tmux there to keep chats running while this computer is off.'].filter(Boolean).join(' ') };
   });
   return { items: await Promise.all([...local, ...tools, ...computers]), checkedAt: new Date().toISOString() };
 }

@@ -99,7 +99,8 @@ answer, interrupt, rename, pin and close chats. New chats start only in projects
 list, with the permissions set on the computer. He refuses everything else, such as files,
 settings, accounts, computers, changes to cards, phone access and quitting Bruny. The
 service checks this for every action, and stops acting for a phone as soon as it is
-disconnected. There is no notification for King's answers yet, and no button to stop him.
+disconnected. Closing a chat everywhere needs your **Yes** on the phone that asked for it.
+There is no notification for King's answers yet, and no button to stop him.
 
 ## Notifications
 

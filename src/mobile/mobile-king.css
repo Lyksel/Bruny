@@ -17,3 +17,10 @@
 .mobile-app .mobile-king-empty button { width: 100%; max-width: 340px; min-height: 48px; border: 1px solid #40345c; border-radius: 14px; background: #211a33; }
 .mobile-app .mobile-king-composer textarea { min-height: 36px; max-height: 33dvh; resize: none; overflow-y: auto; }
 .mobile-king-composer .mobile-compose-actions > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-king .king-question { flex-shrink: 0; margin: 8px 12px; padding: 14px; border: 1px solid #ffc53d66; border-radius: 16px; background: #2a2042; }
+.mobile-king .king-question strong { display: block; font-size: 16px; overflow-wrap: anywhere; }
+.mobile-king .king-question p { margin: 6px 0 0; font-size: 14px; color: var(--m-muted); overflow-wrap: anywhere; }
+.mobile-king .king-question p.king-question-error { color: #ffb0c1; }
+.mobile-king .king-question > div { display: flex; gap: 10px; margin-top: 12px; }
+.mobile-app .mobile-king .king-question button { flex: 1; min-height: 48px; border: 1px solid #57407f; border-radius: 14px; background: #211a33; font-weight: 600; }
+.mobile-app .mobile-king .king-question button.mobile-king-yes { border-color: transparent; background: #ffc53d; color: #22180a; }

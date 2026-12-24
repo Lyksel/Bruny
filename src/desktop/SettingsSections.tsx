@@ -40,7 +40,7 @@ const gigabytes = (value: number | null) => value ? `${(value / 1024).toFixed(1)
 function TestResult({ result }: { result: ComputerTest }) {
   const lines: [boolean, string][] = [
     [true, `Connected as ${result.user}${result.os ? ` · ${result.os}` : ''}`],
-    [!!result.git, result.git || 'Git is missing. Install it there, then test again.'],
+    [!!result.git && !result.gitNote, result.gitNote || result.git || 'Git is missing. Install it there, then test again.'],
     [!!result.agents.length, result.agents.length ? result.agents.map(item => item.label).join(', ') : 'No agent found. Install for example Claude Code there and sign in once.'],
     ...(result.agents.some(item => item.id === 'claude' && item.signedIn === false) ? [[false, 'Claude is not signed in there. Open a terminal on it and run: claude'] as [boolean, string]] : []),
     result.system === 'windows' ? [true, 'Windows: a chat there stops when this computer turns off, and continues when you open it again.'] : [!!result.tmux, result.tmux ? 'Chats keep running while this computer is off' : 'tmux is missing. Without it a chat there stops when this computer turns off.'],
