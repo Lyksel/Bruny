@@ -4,6 +4,7 @@ import { api, ApiError, desktopState, openSettings, reportError, selectChat, sen
 import type { AgentId, ChatSession, Effort, OpenAnswers, OpenQuestion, SettingsPage } from './types'
 import OpenQuestionDialog from './OpenQuestionDialog'
 import OpenElsewhere from './OpenElsewhere'
+import { UpdateNotice } from './AppUpdates'
 import { RemoteNews, SyncNotice, SyncStatus } from './RemoteChat'
 import { readComputers, useComputers } from './useComputers'
 import { placeName, places, usualPlace } from '../lib/places'
@@ -293,6 +294,7 @@ export default function Chats() {
         <button className="head-tool head-quit" title="Quit Bruny" onClick={() => setQuitting(true)}><Icon name="quit" size={18} /><span>Quit</span></button>
       </div>
     </header>
+    <UpdateNotice />
     <OpenElsewhere />
     <div className="chats-stage">
     <div className="chats-main" inert={covered}>

@@ -33,6 +33,7 @@ jobs:
       - run: node desktop/service/test/mobile-ui.mjs
       - run: node desktop/service/test/workspace-edit-ui.mjs
       - run: node desktop/service/test/cards-ui.mjs
+      - run: node desktop/service/test/updates-ui.mjs
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -63,7 +64,7 @@ jobs:
       - name: Upload Linux AppImage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mr-mak-workspace-linux-appimage
+          name: bruny-linux-appimage
           path: src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
           retention-days: 14
@@ -94,12 +95,12 @@ jobs:
         run: '"src-tauri/target/release/bundle/macos/Bruny.app/Contents/Resources/runtime/node" scripts/check-bundled-runtime.mjs'
       - name: Archive macOS app with executable permissions
         run: |
-          ditto -c -k --sequesterRsrc --keepParent "src-tauri/target/release/bundle/macos/Bruny.app" mr-mak-workspace-macos.zip
+          ditto -c -k --sequesterRsrc --keepParent "src-tauri/target/release/bundle/macos/Bruny.app" bruny-macos.zip
       - name: Upload macOS app
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mr-mak-workspace-macos-app
-          path: mr-mak-workspace-macos.zip
+          name: bruny-macos-app
+          path: bruny-macos.zip
           if-no-files-found: error
           retention-days: 14
       # The macOS app renders with WKWebView, so its UI checks run in WebKit.
@@ -115,5 +116,6 @@ jobs:
       - run: node desktop/service/test/mobile-ui.mjs
       - run: node desktop/service/test/workspace-edit-ui.mjs
       - run: node desktop/service/test/cards-ui.mjs
+      - run: node desktop/service/test/updates-ui.mjs
       - run: node desktop/service/test/clipboard-ui.mjs
       - run: node desktop/service/test/desktop-dictation-ui.mjs

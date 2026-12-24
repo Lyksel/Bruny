@@ -5,6 +5,36 @@ The application and your project folder are separate. The Windows installer
 It does not replace your cards, skills, context, credentials or agent
 conversations.
 
+## Automatic updates
+
+After Bruny is installed once, its interface and local service come from your
+repository folder. There is nothing to build by hand:
+
+1. Push your changes to your repository, for example on GitHub.
+2. On another computer, pull and open **Start Bruny**. With Bruny already open,
+   it pulls by itself every ten minutes, when no chat is working in that folder
+   and nothing conflicts.
+3. When a new version is ready, a line above the chat offers **Restart now**. The
+   windows stay open. Chats on this computer close for a moment and come back;
+   chats on other computers keep running. Without a click, the new version starts
+   the next time you open Bruny.
+
+Changes made in the folder itself count too, also before they are committed.
+**Settings > Updates** shows the state, checks at once and turns off pulling from
+GitHub. A version that cannot be built or does not start is never kept: the last
+one that worked runs, and Settings shows the reason.
+
+- The first start after a change of packages can need npm, so keep Node.js
+  installed. Other updates take a few seconds and work offline.
+- Finished versions are in `.cache/app`, which Git ignores. You can delete that
+  folder while Bruny is closed; the next start creates it again.
+- Whoever can push to that repository can change the program that runs on your
+  computers. Give write access only to people you trust with that.
+- The app shell in `src-tauri/` (windows, tray, shortcut) is not part of this. It
+  changes rarely and needs a new installer, as described below.
+- An installer with a higher version than your folder runs its own copy until the
+  folder catches up.
+
 ## Application
 
 > The releases on that page are the original **Mr. Mak Workspace**, without Bruny's

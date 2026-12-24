@@ -253,6 +253,9 @@ Chats to open an installed CLI and sign in with your own account.
 The installer includes the local Node service. It does not include Codex,
 Claude Code, Antigravity, OpenCode, Kimi, Blender, Python or provider accounts.
 
+After that, Bruny [updates itself](docs/updating.md#automatic-updates) from its repository
+folder: push on one computer, pull on the other, no build by hand.
+
 **Already using Bruny?** Read the [update notes](CHANGELOG.md) for the
 Conversation view, recent projects and fresh-chat handoff, and for 0.5.1's
 Antigravity, macOS improvements, mobile navigation, local voice options and

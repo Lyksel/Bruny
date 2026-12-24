@@ -27,7 +27,7 @@ import { QuickActions } from './quick-actions.mjs';
 import { defaultVoiceStyle, voiceSession } from './voice-profile.mjs';
 import { NativeSettings } from './native-settings.mjs';
 import { McpInventory } from './mcp.mjs';
-import { body, conversationReply, equalSecret, expandHome, json, publicError, readJson, realFile, saveJson, secret } from './util.mjs';
+import { body, conversationReply, equalSecret, expandHome, json, publicError, readJson, realFile, saveJson, secret, sleep } from './util.mjs';
 import { ProjectAdapterRegistry } from './project-adapters/registry.mjs';
 import { KnowledgeManager, MarkdownKnowledgeProvider } from './knowledge/providers.mjs';
 import { IntegrationManager } from './integrations/manager.mjs';
@@ -50,10 +50,18 @@ import { commitAll, inspect, pullUpstream } from './project-git.mjs';
 import { setUpProject, surveyFolder } from './project-setup.mjs';
 import { Accounts, accountEnvironment } from './accounts.mjs';
 import { VoiceSetup } from './voice-setup.mjs';
+import { AppUpdates } from './app-updates.mjs';
 
-const listen = server => new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)); });
+const listen = (server, port = 0) => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(`http://127.0.0.1:${server.address().port}`); }); });
+// A new version takes over the address of the open windows, which can stay taken for a moment.
+const listenAgain = async (server, port) => {
+  for (let attempt = 0; port; attempt++) try { return await listen(server, port); } catch (error) { if (error.code !== 'EADDRINUSE' || attempt >= 25) throw error; await sleep(200); }
+  return listen(server);
+};
 
-export async function createService({ repo, uiDir, stateDir, token = secret(), native = () => {}, restoreSessions = false, mcpOptions, mobileOptions, remoteOptions, accountsRoot, voiceSetupOptions, kingOptions, alwaysOn: hub }) {
+export async function createService({ repo, uiDir, stateDir, token = secret(), native = () => {}, restoreSessions = false, mcpOptions, mobileOptions, remoteOptions, accountsRoot, voiceSetupOptions, kingOptions, alwaysOn: hub, port, app }) {
+  // Tells a window that another start of the service answers, so that it loads the matching interface.
+  const instance = randomUUID();
   repo = await realpath(repo);
   stateDir ||= path.join(repo, '.mrmak');
   const dictation = mobileOptions?.dictation || new MobileDictation(repo);
@@ -485,8 +493,11 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         }
         if (method === 'GET' && url.pathname === '/api/bootstrap') {
           const keys = parseEnv(await readFile(path.join(repo, '.env'), 'utf8').catch(() => ''));
-          return json(response, 200, { repo, contentBase: `${files.origin}/view/${files.repoGrant}`, agents: refreshAgents(), accounts: accounts.list(), sessions: listed(), settings, remote: remote.overview(), selectedId, notices, kingQuestions: questions.list(fromWindow), coordinator: coordinator.state, coordinatorAgent: coordinator.agent, voice: { configured: !!(keys.OPENAI_API_KEY || keys.OPENAI_KEY || process.env.OPENAI_API_KEY), owner: voiceOwner }, voiceHistory, operations: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-30) });
+          return json(response, 200, { repo, instance, updates: updates?.state, contentBase: `${files.origin}/view/${files.repoGrant}`, agents: refreshAgents(), accounts: accounts.list(), sessions: listed(), settings, remote: remote.overview(), selectedId, notices, kingQuestions: questions.list(fromWindow), coordinator: coordinator.state, coordinatorAgent: coordinator.agent, voice: { configured: !!(keys.OPENAI_API_KEY || keys.OPENAI_KEY || process.env.OPENAI_API_KEY), owner: voiceOwner }, voiceHistory, operations: [...coordinator.operations.values(), ...quick.operations.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-30) });
         }
+        if (updates && method === 'GET' && url.pathname === '/api/updates') return json(response, 200, updates.state);
+        if (updates && method === 'POST' && url.pathname === '/api/updates/check') return json(response, 200, await updates.check());
+        if (updates && method === 'POST' && url.pathname === '/api/updates/restart') return json(response, 200, updates.restart());
         if (method === 'GET' && url.pathname === '/api/workspace') return json(response, 200, await registry());
         if (method === 'POST' && url.pathname === '/api/workspace/cards') return json(response, 201, await cards.create(data));
         const cardDocument = /^\/api\/workspace\/cards\/([^/]+)\/(\d+)$/.exec(url.pathname);
@@ -609,6 +620,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
           if (Number.isInteger(data.terminalFontSize) && data.terminalFontSize >= 10 && data.terminalFontSize <= 24) settings.terminalFontSize = data.terminalFontSize;
           if (['focus', 'original'].includes(data.terminalAppearance)) settings.terminalAppearance = data.terminalAppearance;
           if (typeof data.autoPull === 'boolean') settings.autoPull = data.autoPull;
+          if (typeof data.autoUpdate === 'boolean') settings.autoUpdate = data.autoUpdate;
           if (Array.isArray(data.autoCommitProjects)) settings.autoCommitProjects = data.autoCommitProjects.filter(item => typeof item === 'string' && path.isAbsolute(item)).slice(0, 100);
           if (data.defaultPlace === 'local' || remote.place(data.defaultPlace)) settings.defaultPlace = data.defaultPlace;
           if (typeof data.terminalOptionMeta === 'boolean') settings.terminalOptionMeta = data.terminalOptionMeta;
@@ -811,7 +823,8 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
       });
     } catch (error) { if (!response.headersSent) json(response, error.status || 400, { error: publicError(error), ...(error.details && { details: error.details }) }); }
   });
-  const origin = await listen(server);
+  const updates = app && !hub ? new AppUpdates({ repo, app, settings: () => settings, busy: () => remote.busyHere(repo), restart: id => native({ type: 'restart', id }), changed: state => broadcast('updates', { updates: state }) }) : null;
+  const origin = await listenAgain(server, port);
   files.uiOrigin = origin;
   mobile = await new MobileGateway({ ...mobileOptions, king: mobileKing, transcripts, readAloud, dictation, chooseDictation, projectList, here: hub?.host, agentList: async () => { if (!hub) return inventory(); const { agents } = await remote.status(remote.places()[0]); return inventory().map(item => ({ ...item, available: agents.includes(item.id) })); }, repo, uiDir, stateDir, sessions, attachments, closeChat, startChat, computersFor, accounts, combineWork, resumeChat: (id, given) => resumeChat(id, { ...given, ask: true }, 'phone'), attachmentPaths: async (session, paths) => session.remote ? remote.paths(session, paths) : paths, settings: () => settings, changed: state => broadcast('mobile-state', { mobile: state }) }).init();
   const wss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
@@ -830,7 +843,7 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
         if (!ws.authenticated) {
           if (message.type !== 'auth' || !equalSecret(message.token, token)) return ws.close(1008, 'Authentication failed');
           ws.authenticated = true; ws.clientId = message.clientId; ws.surface = message.surface; clients.add(ws); clearTimeout(authTimer);
-          send(ws, 'connected', { sessions: listed(), selectedId, coordinator: coordinator.state }); return;
+          send(ws, 'connected', { instance, sessions: listed(), selectedId, coordinator: coordinator.state }); return;
         }
         if (message.type === 'subscribe') {
           ws.sessionId = message.id;
@@ -853,13 +866,14 @@ export async function createService({ repo, uiDir, stateDir, token = secret(), n
   const reportFault = error => broadcast('service-error', { error: `Something in Bruny failed. Your chats keep running. ${publicError(error)}` });
   remote.changed = value => broadcast('remote', { remote: value });
   if (restoreSessions) remote.watch();
+  updates?.watch();
   const restoreTimer = restoreSessions ? setTimeout(() => sessions.restore().catch(error => sessions.emit('service-error', error)), 100) : null;
   return {
     origin, contentOrigin: files.origin, token, sessions, remote, coordinator, quick, workspace, cards, files, projects, knowledge, integrations, mobile, accounts, voiceSetup, alwaysOn,
     urls: { workspace: `${origin}/?desktop=1&surface=workspace&token=${token}`, chats: `${origin}/?desktop=1&surface=chats&token=${token}` },
       nativeMessage: event => nativeSettings.receive(event), reportFault,
       async close() {
-        if (closing) return; closing = true; mcp.close(); nativeSettings.close(); await files.writes.catch(() => {});
+        if (closing) return; closing = true; updates?.close(); mcp.close(); nativeSettings.close(); await files.writes.catch(() => {});
       watcher?.close(); clearTimeout(restoreTimer); questions.close(); coordinator.close(); clearTimeout(settingsTimer); await saveSettings(); await transcriptSave; await quick.saves; await workspace.writes;
       await voiceSetup.close(); await accounts.close(); dictation.close(); await mobile.close();
       for (const ws of wss.clients) ws.terminate();

@@ -230,6 +230,6 @@ It does not start managed terminals or the voice service.
 ## On another computer
 
 Clone your own repository, install the app, select the folder and sign in to
-your CLIs again. Recreate `.env` locally. Content travels through Git; credentials,
+your CLIs again. After that, a pull is enough to [update Bruny](updating.md#automatic-updates). Recreate `.env` locally. Content travels through Git; credentials,
 local app state and native CLI histories do not. A fresh clone cannot recover
 conversations whose native history exists only on the previous computer.

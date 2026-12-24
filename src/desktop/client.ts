@@ -148,6 +148,9 @@ function connect() {
   socket.onopen = () => socket?.send(JSON.stringify({ type: 'auth', token, clientId, surface }))
   socket.onmessage = ({ data }) => {
     const event = JSON.parse(data) as ServiceEvent
+    // A new version took over: its interface has to match, and this window keeps its address.
+    if (event.type === 'connected' && event.instance && state.instance && event.instance !== state.instance) { location.reload(); return }
+    if (event.type === 'updates' && event.updates) update({ updates: event.updates })
     if (event.type === 'connected') update({ connected: true, sessions: event.sessions || state.sessions, selectedId: event.selectedId ?? state.selectedId, coordinator: event.state || state.coordinator, error: null })
     if (event.type === 'selection') update({ selectedId: event.selectedId || null })
     if (event.type === 'session' && event.session) {
