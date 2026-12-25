@@ -241,7 +241,7 @@ your own agent accounts and any services you want to use.
 
 ## Run the desktop app
 
-On Windows, build and install Bruny with `Setup.ps1 -Mode Desktop`, then open **Start Bruny.cmd** in your cloned
+On Windows, install Bruny with the installer from your repository's GitHub Releases, or build it with `Setup.ps1 -Mode Desktop`, then open **Start Bruny.cmd** in your cloned
 repository. On Linux, build the Tauri desktop target after installing the Node,
 Rust and WebKitGTK prerequisites, then launch the resulting AppImage/deb install
 with `--repo /path/to/your/workspace`. On macOS (Apple Silicon), run

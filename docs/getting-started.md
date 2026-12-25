@@ -24,7 +24,8 @@ The template has no previous owner's projects, accounts or conversation history.
 
 ## Install the desktop app
 
-On Windows x64, use the installer in GitHub Releases. It bundles the Node
+On Windows x64, download `Bruny-v…-windows-x64-setup.exe` under **Releases** of your
+own GitHub repository and run it. Pushing a tag such as `v0.6.7` builds it there. It bundles the Node
 runtime and local service and installs for the current Windows user. WebView2
 is installed by its bootstrapper if needed. No administrator terminal is needed
 for ordinary app use.

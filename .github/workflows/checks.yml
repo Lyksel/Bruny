@@ -1,6 +1,8 @@
 name: Checks
 on:
+  # A release tag points to a commit that was already checked.
   push:
+    branches: ['**']
   pull_request:
 permissions:
   contents: read

@@ -14,6 +14,7 @@ if exist "%MRMAK_LAUNCH_ROOT%src-tauri\target\release\mrmak-workspace.exe" (
   start "" "%MRMAK_LAUNCH_ROOT%src-tauri\target\release\mrmak-workspace.exe" --repo "%MRMAK_LAUNCH_ROOT%." --show chats
   exit /b 0
 )
-echo Bruny is not installed yet. Build it with: powershell -NoProfile -ExecutionPolicy Bypass -File Setup.ps1 -Mode Desktop
+echo Bruny is not installed yet. Download the installer under Releases of your GitHub repository and run it.
+echo Or build it here with: powershell -NoProfile -ExecutionPolicy Bypass -File Setup.ps1 -Mode Desktop
 echo See docs\getting-started.md for agent-guided setup.
 pause

@@ -1,6 +1,6 @@
 [package]
 name = "mrmak-workspace"
-version = "0.6.6"
+version = "0.6.7"
 description = "Bruny workspace and independent agent terminals"
 authors = ["Mr. Mak Workspace contributors"]
 edition = "2021"
